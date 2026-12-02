@@ -1,0 +1,13 @@
+{
+  "name": "audittrace",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@audittrace/frontend",
+    "build": "npm run build --workspace=@audittrace/frontend",
+    "preview": "npm run preview --workspace=@audittrace/frontend",
+    "start:backend": "npm run start --workspace=@audittrace/backend"
+  }
+}
