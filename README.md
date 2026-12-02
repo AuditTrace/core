@@ -2,7 +2,7 @@
 
 **Procurement Risk & Compliance Intelligence** — *Governança em cada decisão.*
 
-> Projeto Integrador (DiverseDEV / Ada Tech — Fundamentos de JavaScript).  
+> Projeto Integrador (DiverseDEV / [Ada Tech](https://ada.tech) — Fundamentos de JavaScript).  
 > Protótipo acadêmico em evolução; não representa um ERP nem um sistema de certificação oficial.
 
 ## Sobre o projeto
@@ -47,3 +47,13 @@ A lógica central (`core`) é implementada em JavaScript puro, sem dependências
 ## Registro de IA e decisões
 
 - Apoio inicial de IA utilizado para ideação, consolidação de escopo e design preliminar, sujeito à revisão, validação técnica e adaptação contínua pela equipe durante a implementação.
+
+## Contribuidores
+
+Projeto desenvolvido durante o programa DiverseDEV da [Ada Tech](https://ada.tech):
+
+- [Bruna Brozzi](https://github.com/BrunaStefany) (`@BrunaStefany`)
+- [Eliana](https://github.com/Eliana100) (`@Eliana100`)
+- [Huann Almeida](https://github.com/huannvictor) (`@huannvictor`)
+- [Julia Neves](https://github.com/junevz) (`@junevz`)
+- [Victória Maciel](https://github.com/victorialm-dev) (`@victorialm-dev`)
