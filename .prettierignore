@@ -1,0 +1,7 @@
+node_modules/
+dist/
+build/
+coverage/
+.npm-cache/
+package-lock.json
+README.md
