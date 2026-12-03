@@ -20,6 +20,7 @@
     "test:backend": "npm run test --workspace=@audittrace/backend",
     "test:alerts-queue": "npm run test:alerts-queue --workspace=@audittrace/backend",
     "lint": "eslint . --ext .js,.jsx,.mjs",
+    "test:infra": "node --test apps/backend/test/infrastructure.test.js apps/frontend/test/apiClient.test.js",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
