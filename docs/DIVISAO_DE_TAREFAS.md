@@ -2,6 +2,8 @@
 
 Guia para orientar o que cada integrante da equipe deve implementar, testar e entregar no projeto.
 
+Este documento é a referência de ownership. Decisões técnicas ficam em [architecture.md](architecture.md), interfaces em [module-contracts.md](module-contracts.md) e regras/pendências acadêmicas em [MANUAL_TECNICO.md](MANUAL_TECNICO.md). As tarefas de interface e backend podem cooperar, mas cada módulo mantém uma pessoa responsável por sua integração.
+
 ## Equipe
 
 - **Bruna Brozzi** — [@BrunaStefany](https://github.com/BrunaStefany)
@@ -24,14 +26,14 @@ Guia para orientar o que cada integrante da equipe deve implementar, testar e en
 - Gerenciamento de estado compartilhado.
 - Dashboard e indicadores dinâmicos.
 - Revisão de código e integração dos módulos.
-- Orientação e validação das regras de GRC.
+- Coordenação da validação e integração de GRC com Eliana, responsável por fornecedores e políticas.
 
 ## Julia Neves — Compras e governança
 
 - Cadastro e listagem de solicitações de compra.
 - Consulta e edição de pedidos.
 - Fluxo de aprovação e rejeição.
-- Usuários, papéis e permissões.
+- Identificação dos atores simulados usados nos fluxos; autenticação e permissões reais não fazem parte do MVP.
 - Política R01 — Invalidação da aprovação após alteração de valor.
 - Política R02 — Bloqueio de autoprovação.
 - Filtros, busca e ordenação de pedidos.
@@ -45,8 +47,8 @@ Guia para orientar o que cada integrante da equipe deve implementar, testar e en
 - Classificação de riscos.
 - Modelagem das dependências entre fornecedores.
 - Algoritmo recursivo de análise de riscos indiretos.
-- Política R03 — Ausência de avaliação de segurança.
-- Política R04 — Identificação de riscos na cadeia de fornecimento.
+- Política R03 — Avaliação de segurança ausente/vencida como hipótese inicial; criticidade, suficiência e validade detalhadas pendentes de alinhamento.
+- Política R04 — Análise de riscos indiretos na cadeia; critério de risco e semântica das dependências pendentes de alinhamento.
 - Visualização das dependências.
 - Aba de Políticas e Padrões (Policies & Standards).
 - Mapeamento das políticas internas e suas referências aos controles da ISO 27001.
@@ -76,7 +78,7 @@ Guia para orientar o que cada integrante da equipe deve implementar, testar e en
 - Registro de decisões e justificativas.
 - Controle dos status das ocorrências.
 - Associação entre alertas, políticas e evidências.
-- Filtros e ordenação multicritério.
+- Filtros e ordenação visual; não alteram a ordem da fila FIFO.
 - Views, componentes e modais de alertas.
 - Testes da fila e do fluxo de revisão.
 
@@ -93,3 +95,5 @@ Guia para orientar o que cada integrante da equipe deve implementar, testar e en
 - Commits individuais e revisão de pull requests.
 - Integração e testes dos fluxos completos.
 - Apresentação e defesa técnica.
+
+O fluxo de branches, destinos de PR, revisão e integração está definido em [CONTRIBUTING.md](../CONTRIBUTING.md) e resumido em [ONBOARDING.md](ONBOARDING.md). Use esta divisão como referência de ownership, não como definição paralela do fluxo Git.

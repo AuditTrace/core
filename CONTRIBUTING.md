@@ -1,0 +1,113 @@
+# Contribuindo com o AuditTrace
+
+Este guia complementa [AGENTS.md](AGENTS.md) e [ONBOARDING.md](docs/ONBOARDING.md). Para cada assunto, use como referências: [README](README.md) para apresentação/execução; [architecture](docs/architecture.md) para decisões técnicas; [data model](docs/data-model.md) para persistência; [contratos HTTP](docs/api-contracts.md) e [contratos entre módulos](docs/module-contracts.md) para interfaces; [MANUAL_TECNICO](docs/MANUAL_TECNICO.md) para requisitos acadêmicos/GRC; [DIVISAO_DE_TAREFAS](docs/DIVISAO_DE_TAREFAS.md) para ownership.
+
+## Configurar o ambiente
+
+1. Instale Node.js **24.19.0** e uma versão de npm aceita por `engines` no `package.json` (npm **11 ou superior**). `.nvmrc` fixa a referência do Node.
+2. Clone o repositório privado e entre na pasta AuditTrace.
+3. Execute `npm install` na raiz. O npm Workspaces centraliza dependências e `package-lock.json`.
+4. Se a tarefa necessitar variáveis locais, copie o `.env.example` aplicável para um `.env` ignorado pelo Git. Não adicione credenciais reais ao repositório.
+
+O banco Supabase ainda está sendo ajustado. Trabalhe com interfaces/mocks quando a dependência real não estiver pronta; não conecte ao ambiente remoto sem autorização específica da equipe. A existência de `develop` não cria nem pressupõe um projeto Supabase separado.
+
+## Instalar e executar
+
+Na raiz do monorepo:
+
+```sh
+npm install
+npm run dev:frontend
+```
+
+Em outro terminal:
+
+```sh
+npm run dev:backend
+```
+
+O frontend usa o proxy `/api` do Vite para o backend no desenvolvimento. Outros comandos úteis:
+
+```sh
+npm run lint
+npm run format
+npm run format:check
+npm run build
+npm run start:backend
+```
+
+`npm run dev` é um atalho para `npm run dev:frontend`; não inicia o backend. Execute `dev:frontend` e `dev:backend` em terminais separados. Este é o conjunto de scripts da raiz; para o quick start, consulte também [README.md](README.md#como-clonar-e-instanciar-o-projeto).
+
+`npm run build` compila o frontend; o backend JavaScript não possui etapa de build configurada atualmente.
+
+Não instale ferramentas globalmente. Instale dependências somente no workspace correto e atualize o lockfile raiz.
+
+## Branches e commits
+
+- `main` contém a versão estável e validada. `develop` é a branch de integração das funcionalidades e dos testes conjuntos.
+- **Exceção de bootstrap:** a PR inicial `feat/project-foundation` é direcionada a `main`. Depois de aprovada e integrada, a equipe cria `develop` a partir da `main` atualizada.
+- Para tarefas seguintes, use o fluxo **Issue → branch → PR → revisão independente → merge**: abra/assuma uma Issue; atualize `develop`; crie a branch; implemente e valide; abra PR para `develop`; obtenha revisão independente; integre somente após aprovação.
+- Branches de tarefa devem partir de `develop` e usar os prefixos `feat/*`, `fix/*`, `chore/*`, `docs/*` ou `refactor/*`. Não faça push diretamente em `main` ou `develop`.
+- Depois que as funcionalidades estiverem integradas e validadas em `develop`, abra PR de `develop` para `main`; faça o merge somente após revisão e validação integrada.
+- A revisão por pelo menos uma pessoa diferente do autor antes de qualquer merge é convenção obrigatória da equipe. O plano atual do GitHub não aplica rulesets ao repositório privado, então a revisão não é bloqueada automaticamente.
+- O repositório é privado. Issues e PRs são o registro compartilhado do escopo, da revisão e da integração. Não adotaremos o Git Flow completo com branches de release e hotfix neste momento.
+- Mantenha mudanças focadas e evite alterar arquivos ou módulos de outra responsabilidade sem alinhamento.
+- Use Conventional Commits em português, no formato `tipo: descrição`, sem escopo entre parênteses. Exemplos:
+
+```text
+feat: registra aprovação de compra
+fix: bloqueia autoaprovação do solicitante
+docs: esclarece contrato da fila de alertas
+chore: organiza configuração do backend
+```
+
+Escolha o tipo conforme a natureza da mudança (`feat`, `fix`, `docs`, `chore`, `refactor`, `test`). Escreva uma descrição objetiva e específica.
+
+## Desenvolver por módulos
+
+- Trabalhe na feature atribuída e exponha somente a interface pública documentada em `docs/module-contracts.md`, usando `index.js` como superfície pública.
+- Mantenha repositories dentro da feature responsável. `core` é reservado a contratos JSDoc e mecanismos genuinamente compartilhados.
+- Regras ficam na feature responsável; não centralize lógica em um `engine.js` nem crie event bus/container de injeção.
+- Se um contrato precisar mudar, alinhe com seus consumidores e atualize a documentação antes de integrar. Não acesse detalhes internos de outra feature.
+- Para contrato HTTP e formato das respostas, use `docs/api-contracts.md`; não replique esses contratos como se fossem APIs internas.
+
+## Mocks e integração
+
+- Mantenha mocks separados de repositories reais, seed e dados Supabase. Identifique explicitamente que são dados em memória e descartáveis.
+- Um mock deve ter as mesmas assinaturas, formato de retorno e códigos de erro da implementação real.
+- Selecione mock explicitamente na composição em `app.js`. Erro de persistência nunca aciona mock como fallback silencioso.
+- Frontend comunica-se com Express. Para desenvolvimento isolado, fixtures do frontend devem reproduzir os envelopes de `api-contracts.md`, sem consulta direta ao banco.
+- Ao integrar o schema, substitua somente adaptadores/mocks na composição e mantenha consumidores usando os mesmos contratos.
+
+## Revisão de código
+
+Abra PR para cada conjunto coerente de mudanças. Descreva tarefa, motivação, implementação, validações, alterações de contrato/modelo e impactos/dependências em outros módulos. Solicite revisão de ao menos outro integrante e resolva comentários antes do merge.
+
+A revisão pré-merge por pessoa diferente do autor é uma convenção obrigatória da equipe. O ruleset de proteção/revisão não está sendo aplicado pelo plano atual do GitHub; a ausência de bloqueio automático não dispensa a revisão. Se a PR alterar contratos, schema ou outro módulo, inclua os respectivos responsáveis na discussão/revisão.
+
+## Testes e validações
+
+Antes de marcar a tarefa pronta para revisão, execute na raiz:
+
+```sh
+npm run lint
+npm run format:check
+npm run build
+git diff --check
+```
+
+Verifique também o fluxo alterado. Para backend, inicialize o servidor e confira endpoints/integrações envolvidos; para frontend, teste a tela/rota e o proxy quando pertinente. Para estruturas acadêmicas e algoritmos, execute os casos `console.assert`, incluindo casos vazios e de ciclo para DFS. Informe validações não executadas e o motivo; não instale ferramentas globais para contornar limitações.
+
+## Contribuições individuais e uso de IA
+
+Descreva na PR a contribuição individual, decisões relevantes, testes e módulos afetados. Registre o uso significativo de IA no registro de IA do projeto e revise todo conteúdo assistido: a equipe continua responsável pela correção, segurança e autoria do trabalho entregue.
+
+## Checklist da contribuição
+
+- [ ] Mudança pertence à responsabilidade da pessoa ou foi alinhada com quem mantém o módulo.
+- [ ] Contratos compartilhados foram respeitados ou atualizados com os consumidores.
+- [ ] Mocks não estão sendo apresentados como persistência real nem como fallback.
+- [ ] Nenhuma credencial, arquivo `.env`, build ou dependência instalada foi incluída.
+- [ ] Validações foram executadas e seus resultados estão na PR.
+- [ ] README/documentação técnica e registro de IA foram atualizados quando aplicável.
+- [ ] Revisão por outro integrante foi solicitada.
