@@ -1,14 +1,14 @@
 # Modelo de dados do AuditTrace
 
-**Status:** conciliação documental. “Schema existente na PR #2” descreve o SQL entregue, ainda com identificadores portugueses. “Modelagem alvo proposta” descreve a nomenclatura inglesa acordada; ela não está aplicada e seus ajustes serão realizados pela integrante responsável. Este documento não é migration.
+**Status:** atualizado para refletir a transição do schema da PR #2 (em português) para a modelagem alvo em inglês `snake_case`, com `purchase_approvals`, `security_assessments`, `suppliers.criticality`, campos de revisão/FIFO em `alerts`, integridade da cadeia em `audit_events` e RLS restritiva (`backend_only_deny_clients`). As migrations correspondentes estão em `database/migrations/`, o schema completo em [database/schema.sql](../database/schema.sql) e o seed em [database/seed.sql](../database/seed.sql). Decisões de negócio e regras da API listadas ao final seguem pendentes de alinhamento com a equipe.
 
 ## Convenções conciliadas
 
-- O schema atual da PR #2 mantém os nomes e identificadores portugueses descritos abaixo. O modelo PostgreSQL alvo usa tabelas e colunas em inglês `snake_case`, sem trocar os identificadores textuais de negócio (`USR-018`, `SUP-001`, `PO-1042`, `EVT-410` etc.); `supplier_dependencies.id` pode permanecer `bigint identity` conforme definição final do schema.
-- A API e o código usam nomes em inglês e IDs como strings. Enquanto o schema existente não for ajustado, repositories fazem o mapeamento temporário entre colunas portuguesas e contratos da aplicação; no modelo alvo, continuam isolando persistência e domínio.
+- O schema em inglês `snake_case` preserva os identificadores textuais de negócio (`USR-018`, `SUP-001`, `PO-1042`, `EVT-410` etc.); `supplier_dependencies.id`, `audit_events.sequence_number` e `alerts.queue_position` usam `bigint generated always as identity`.
+- A API e o código usam nomes em inglês e IDs como strings. Repositories isolam persistência e domínio.
 - O valor monetário permanece `numeric(12,2)` no PostgreSQL. A API expõe `amountCents` como inteiro. Converter por representação decimal exata no repository, evitando cálculos monetários com ponto flutuante.
-- Datas persistidas usam os tipos atuais do schema, com `timestamptz` para eventos/instantes e `date` para `ultima_verificacao`.
-- Estados permitidos e checks sugeridos abaixo são propostas. Não se deve impor checks que rejeitem linhas atuais do seed sem antes alinhar os valores e atualizar fixtures em mudança aprovada.
+- Datas persistidas usam `timestamptz` para eventos/instantes/revisões e `date` para `last_verified_at`.
+- Os `CHECK` constraints de estados, severidade e criticidade adotam valores normalizados em `snake_case` inglês alinhados com o seed atualizado.
 
 ## Estrutura existente na PR #2
 

@@ -90,9 +90,10 @@ Regras e efeitos permanecem nas features responsáveis. Não inferir que R03/R04
 
 ## 5. Registro de Uso de IA (Modelo)
 
-| Data         | Módulo / Etapa       | Sugestão da IA                                        | Decisão                         | Motivo e Validação pela Equipe                                               |
-| :----------- | :------------------- | :---------------------------------------------------- | :------------------------------ | :--------------------------------------------------------------------------- |
-| 02/12/2026   | Documentação inicial | Consolidação de escopo, arquitetura e modelos de docs | Ajustado                        | Adaptado pela equipe para refletir Vite, Supabase e divisão real de tarefas. |
-| _DD/MM/AAAA_ | _Ex.: Lista ligada_  | _..._                                                 | _Aceito / Rejeitado / Ajustado_ | _Testado com `console.assert` e revisado em PR._                             |
+| Data         | Módulo / Etapa            | Sugestão da IA                                                                                                                                             | Decisão                         | Motivo e Validação pela Equipe                                                                              |
+| :----------- | :------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------ | :---------------------------------------------------------------------------------------------------------- |
+| 02/12/2026   | Documentação inicial      | Consolidação de escopo, arquitetura e modelos de docs                                                                                                      | Ajustado                        | Adaptado pela equipe para refletir Vite, Supabase e divisão real de tarefas.                                |
+| 03/12/2026   | Banco de dados (Supabase) | Padronização em inglês `snake_case`, novas tabelas (`purchase_approvals`, `security_assessments`), constraints, FIFO, cadeia de auditoria e RLS restritiva | Ajustado                        | Validado contra `docs/data-model.md`, advisors de segurança do Supabase e decisões confirmadas pela equipe. |
+| _DD/MM/AAAA_ | _Ex.: Lista ligada_       | _..._                                                                                                                                                      | _Aceito / Rejeitado / Ajustado_ | _Testado com `console.assert` e revisado em PR._                                                            |
 
 Responsabilidades individuais e coletivas estão em [DIVISAO_DE_TAREFAS.md](DIVISAO_DE_TAREFAS.md). O fluxo de onboarding está em [ONBOARDING.md](ONBOARDING.md).
