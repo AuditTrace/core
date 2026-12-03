@@ -192,10 +192,7 @@ function SharedLayout() {
                       : '/auditoria'
 
                   return (
-                    <li
-                      className="flex min-w-0 items-center gap-2"
-                      key={label}
-                    >
+                    <li className="flex min-w-0 items-center gap-2" key={label}>
                       {index > 0 && (
                         <span aria-hidden="true" className="text-[#9aa3b5]">
                           ›
