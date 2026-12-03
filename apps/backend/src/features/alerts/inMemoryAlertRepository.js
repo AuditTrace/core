@@ -111,8 +111,32 @@ export function createInMemoryAlertRepository() {
     return result
   }
 
+  /**
+   * Atualiza um alerta existente pelo ID em O(1 + k) médio.
+   *
+   * @param {string} alertId
+   * @param {object} updates
+   * @returns {Promise<object>}
+   */
+  async function update(alertId, updates) {
+    const existing = alertsById.get(alertId)
+    if (!existing) {
+      throw createDomainError('NOT_FOUND', `Alert not found: ${alertId}`)
+    }
+
+    const updated = cloneAlert({
+      ...existing,
+      ...updates,
+      id: existing.id,
+    })
+
+    alertsById.set(alertId, updated)
+    return cloneAlert(updated)
+  }
+
   return {
     save,
+    update,
     findById,
     has,
     findAll,
