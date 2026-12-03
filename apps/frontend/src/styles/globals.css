@@ -26,25 +26,25 @@
 }
 
 :root {
-  --radius: 0.625rem;
-  --background: oklch(0.985 0 0);
-  --foreground: oklch(0.18 0 0);
+  --radius: 0.75rem;
+  --background: #f5f6fb;
+  --foreground: #252b43;
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.18 0 0);
+  --card-foreground: #252b43;
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.18 0 0);
-  --primary: oklch(0.28 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.94 0 0);
-  --secondary-foreground: oklch(0.24 0 0);
-  --muted: oklch(0.95 0 0);
-  --muted-foreground: oklch(0.48 0 0);
-  --accent: oklch(0.94 0 0);
-  --accent-foreground: oklch(0.24 0 0);
+  --popover-foreground: #252b43;
+  --primary: #1e12a3;
+  --primary-foreground: #ffffff;
+  --secondary: #eef0f7;
+  --secondary-foreground: #343b55;
+  --muted: #eff1f7;
+  --muted-foreground: #69758f;
+  --accent: #efefff;
+  --accent-foreground: #2114a8;
   --destructive: oklch(0.58 0.22 27);
-  --border: oklch(0.89 0 0);
-  --input: oklch(0.89 0 0);
-  --ring: oklch(0.62 0 0);
+  --border: #e1e5f1;
+  --input: #dce1ed;
+  --ring: #5146ce;
 }
 
 @layer base {
@@ -59,5 +59,6 @@
     background-color: var(--background);
     color: var(--foreground);
     font-family: ui-sans-serif, system-ui, sans-serif;
+    font-size: 14px;
   }
 }
