@@ -4,7 +4,9 @@
   "type": "module",
   "scripts": {
     "dev": "node --watch src/server.js",
-    "start": "node src/server.js"
+    "start": "node src/server.js",
+    "test": "node --test \"src/**/*.test.js\"",
+    "test:alerts-queue": "node src/features/alerts/alertQueue.test.js"
   },
   "dependencies": {
     "express": "^5.3.0"
