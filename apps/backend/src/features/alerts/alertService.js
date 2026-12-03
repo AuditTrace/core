@@ -1,6 +1,29 @@
 import { classifyAlertSeverity, createDomainError } from './alertSeverity.js'
 
 /**
+ * Status possíveis para o ciclo de vida de um alerta.
+ * Definição final de transições pendente de alinhamento com a equipe.
+ */
+export const ALERT_STATUSES = Object.freeze({
+  OPEN: 'Open',
+  UNDER_REVIEW: 'Under review',
+  REVIEWED: 'Reviewed',
+})
+
+/**
+ * Decisões candidatas para registro de revisão de alerta (proposta provisória
+ * sujeita a alinhamento final com a equipe).
+ */
+export const REVIEW_DECISIONS = Object.freeze({
+  APPROVED: 'approved',
+  REJECTED: 'rejected',
+  ACKNOWLEDGED: 'acknowledged',
+  ESCALATED: 'escalated',
+})
+
+const VALID_REVIEW_DECISIONS = new Set(Object.values(REVIEW_DECISIONS))
+
+/**
  * Valida e normaliza um campo string opcional antes da persistência.
  *
  * @param {unknown} value
@@ -20,6 +43,36 @@ function parseOptionalString(value, fieldName) {
   }
 
   return value.trim()
+}
+
+/**
+ * Valida a decisão informada na revisão, usando `acknowledged` como padrão
+ * quando omitida.
+ *
+ * @param {unknown} decision
+ * @returns {'approved' | 'rejected' | 'acknowledged' | 'escalated'}
+ */
+function parseReviewDecision(decision) {
+  if (decision === undefined || decision === null) {
+    return REVIEW_DECISIONS.ACKNOWLEDGED
+  }
+
+  if (typeof decision !== 'string') {
+    throw createDomainError(
+      'VALIDATION_ERROR',
+      'decision must be a valid string',
+    )
+  }
+
+  const normalized = decision.trim().toLowerCase()
+  if (!VALID_REVIEW_DECISIONS.has(normalized)) {
+    throw createDomainError(
+      'VALIDATION_ERROR',
+      `Invalid review decision: ${decision}`,
+    )
+  }
+
+  return normalized
 }
 
 /**
@@ -52,19 +105,32 @@ function normalizeEvidenceIds(evidenceIds = []) {
 }
 
 /**
- * Cria o serviço da feature `alerts` com injeção explícita de repositório
- * e fila FIFO obrigatória (atualizada somente após confirmação da persistência).
+ * Cria o serviço da feature `alerts` com injeção explícita de repositório,
+ * fila FIFO obrigatória e escritor opcional de auditoria.
  *
  * @param {{
  *   alertRepository: {
  *     save: (alert: object) => Promise<object>,
+ *     update?: (alertId: string, updates: object) => Promise<object>,
  *     findById: (alertId: string) => Promise<object | null>,
- *     findAll: (params?: { filters?: object }) => Promise<object[]>
+ *     findAll: (params?: { filters?: object }) => Promise<object[]>,
+ *     has?: (alertId: string) => boolean
  *   },
- *   alertQueue: { enqueue: (value: string) => number }
+ *   alertQueue: {
+ *     enqueue: (value: string) => number,
+ *     dequeue: () => string | null,
+ *     peek: () => string | null
+ *   },
+ *   auditWriter?: {
+ *     appendAuditEvent: (input: object) => Promise<object>
+ *   } | null
  * }} dependencies
  */
-export function createAlertsService({ alertRepository, alertQueue }) {
+export function createAlertsService({
+  alertRepository,
+  alertQueue,
+  auditWriter = null,
+}) {
   if (!alertRepository) {
     throw createDomainError(
       'VALIDATION_ERROR',
@@ -72,18 +138,62 @@ export function createAlertsService({ alertRepository, alertQueue }) {
     )
   }
 
-  if (!alertQueue || typeof alertQueue.enqueue !== 'function') {
+  if (
+    !alertQueue ||
+    typeof alertQueue.enqueue !== 'function' ||
+    typeof alertQueue.peek !== 'function' ||
+    typeof alertQueue.dequeue !== 'function'
+  ) {
     throw createDomainError(
       'VALIDATION_ERROR',
-      'alertQueue dependency with enqueue is required',
+      'alertQueue dependency with enqueue, peek, and dequeue is required',
     )
   }
 
   let sequence = 0
 
   function nextAlertId() {
-    sequence += 1
-    return `ALT-${String(sequence).padStart(3, '0')}`
+    let candidate
+    do {
+      sequence += 1
+      candidate = `ALT-${String(sequence).padStart(3, '0')}`
+    } while (
+      typeof alertRepository.has === 'function' &&
+      alertRepository.has(candidate)
+    )
+    return candidate
+  }
+
+  /**
+   * Avança a cabeça da fila FIFO caso contenha alertas já revisados
+   * (suporta revisão fora da cabeça sem perder a ordem dos pendentes).
+   *
+   * @returns {Promise<object | null>}
+   */
+  async function peekNextAlert() {
+    if (typeof alertQueue.peek !== 'function') {
+      throw createDomainError(
+        'VALIDATION_ERROR',
+        'alertQueue dependency must implement peek',
+      )
+    }
+
+    while (true) {
+      const nextId = alertQueue.peek()
+      if (!nextId) {
+        return null
+      }
+
+      const alert = await alertRepository.findById(nextId)
+      if (alert && alert.status !== ALERT_STATUSES.REVIEWED) {
+        return alert
+      }
+
+      if (typeof alertQueue.dequeue !== 'function') {
+        return null
+      }
+      alertQueue.dequeue()
+    }
   }
 
   /**
@@ -140,9 +250,11 @@ export function createAlertsService({ alertRepository, alertQueue }) {
       severity,
       evidenceIds,
       evidenceAvailable: evidenceIds.length > 0,
-      status: 'Open',
+      status: ALERT_STATUSES.OPEN,
       decision: null,
       decisionJustification: null,
+      reviewedBy: null,
+      reviewedAt: null,
       createdAt: new Date().toISOString(),
     }
 
@@ -152,6 +264,101 @@ export function createAlertsService({ alertRepository, alertQueue }) {
     alertQueue.enqueue(persisted.id)
 
     return persisted
+  }
+
+  /**
+   * Registra a revisão de um alerta, valida justificativa não vazia e decisão,
+   * persiste a atualização, solicita evento de auditoria e atualiza a fila FIFO
+   * somente após confirmação da gravação.
+   *
+   * @param {{
+   *   alertId: string,
+   *   actorId: string,
+   *   decision?: string,
+   *   justification?: string
+   * }} params
+   * @returns {Promise<{ alert: object, auditEvent: object | null }>}
+   */
+  async function reviewAlert({ alertId, actorId, decision, justification }) {
+    if (typeof alertId !== 'string' || alertId.trim().length === 0) {
+      throw createDomainError('VALIDATION_ERROR', 'alertId is required')
+    }
+
+    if (typeof actorId !== 'string' || actorId.trim().length === 0) {
+      throw createDomainError('VALIDATION_ERROR', 'actorId is required')
+    }
+
+    if (
+      typeof justification !== 'string' ||
+      justification.trim().length === 0
+    ) {
+      throw createDomainError(
+        'VALIDATION_ERROR',
+        'justification is required when reviewing an alert',
+      )
+    }
+
+    if (typeof alertRepository.update !== 'function') {
+      throw createDomainError(
+        'VALIDATION_ERROR',
+        'alertRepository must implement update',
+      )
+    }
+
+    const normalizedAlertId = alertId.trim()
+    const normalizedActorId = actorId.trim()
+    const normalizedJustification = justification.trim()
+    const normalizedDecision = parseReviewDecision(decision)
+
+    const existing = await alertRepository.findById(normalizedAlertId)
+    if (!existing) {
+      throw createDomainError(
+        'NOT_FOUND',
+        `Alert not found: ${normalizedAlertId}`,
+      )
+    }
+
+    if (existing.status === ALERT_STATUSES.REVIEWED) {
+      throw createDomainError(
+        'CONFLICT',
+        `Alert already reviewed: ${normalizedAlertId}`,
+      )
+    }
+
+    const persisted = await alertRepository.update(normalizedAlertId, {
+      status: ALERT_STATUSES.REVIEWED,
+      decision: normalizedDecision,
+      decisionJustification: normalizedJustification,
+      reviewedBy: normalizedActorId,
+      reviewedAt: new Date().toISOString(),
+    })
+
+    let auditEvent = null
+    if (auditWriter && typeof auditWriter.appendAuditEvent === 'function') {
+      auditEvent = await auditWriter.appendAuditEvent({
+        eventType: 'ALERT_REVIEWED',
+        actorId: normalizedActorId,
+        entityType: 'alert',
+        entityId: persisted.id,
+        relatedPolicyCode: persisted.policyCode,
+        details: normalizedJustification,
+        evidenceData: {
+          decision: normalizedDecision,
+          previousStatus: existing.status,
+          nextStatus: persisted.status,
+        },
+      })
+    }
+
+    // Atualiza a fila FIFO em memória somente após todas as gravações confirmarem.
+    if (alertQueue.peek() === persisted.id) {
+      alertQueue.dequeue()
+    }
+
+    return {
+      alert: persisted,
+      auditEvent,
+    }
   }
 
   /**
@@ -195,6 +402,8 @@ export function createAlertsService({ alertRepository, alertQueue }) {
 
   return {
     createAlert,
+    peekNextAlert,
+    reviewAlert,
     getAlert,
     listAlerts,
   }
