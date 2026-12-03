@@ -83,6 +83,8 @@ Escolha o tipo conforme a natureza da mudança (`feat`, `fix`, `docs`, `chore`, 
 
 Abra PR para cada conjunto coerente de mudanças. Descreva tarefa, motivação, implementação, validações, alterações de contrato/modelo e impactos/dependências em outros módulos. Solicite revisão de ao menos outro integrante e resolva comentários antes do merge.
 
+Para uma pré-revisão técnica antes de abrir a PR ou para conferir correções, siga [reviewer/README.md](reviewer/README.md). O parecer do agente é auxiliar: confirme os achados na documentação/código atuais e solicite a revisão independente obrigatória de outro integrante.
+
 A revisão pré-merge por pessoa diferente do autor é uma convenção obrigatória da equipe. O ruleset de proteção/revisão não está sendo aplicado pelo plano atual do GitHub; a ausência de bloqueio automático não dispensa a revisão. Se a PR alterar contratos, schema ou outro módulo, inclua os respectivos responsáveis na discussão/revisão.
 
 ## Testes e validações
