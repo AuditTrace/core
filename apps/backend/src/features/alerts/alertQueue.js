@@ -32,11 +32,16 @@ export function createAlertQueue() {
 
   /**
    * Adiciona um valor no final da fila em O(1).
+   * Rejeita `null` e `undefined` para evitar ambiguidade com fila vazia.
    *
    * @param {T} value
    * @returns {number} Tamanho atualizado da fila.
    */
   function enqueue(value) {
+    if (value === null || value === undefined) {
+      throw new TypeError('Queue value cannot be null or undefined')
+    }
+
     const node = createQueueNode(value)
 
     if (rear === null) {
