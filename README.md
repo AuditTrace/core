@@ -44,6 +44,40 @@ A lógica central (`core`) é implementada em JavaScript puro, sem dependências
 - **Front-end:** Vite (React)
 - **Back-end:** Supabase
 
+## Como clonar e instanciar o projeto
+
+Ao clonar diretamente do GitHub, o padrão é criar uma pasta chamada `core`. Para já clonar com o nome **`AuditTrace`**, passe o nome da pasta ao final do comando `git clone`.
+
+### Pré-requisitos
+
+- [Git](https://git-scm.com/)
+- [Node.js](https://nodejs.org/) (versão LTS recomendada)
+
+### Windows (PowerShell ou Prompt de Comando)
+
+```powershell
+git clone https://github.com/AuditTrace/core.git AuditTrace
+cd AuditTrace
+npm install
+npm run dev
+```
+
+> Se você já tiver clonado como `core`, renomeie antes de entrar na pasta: `Rename-Item core AuditTrace` (PowerShell) ou `ren core AuditTrace` (CMD).
+
+### Linux e macOS (Terminal)
+
+```bash
+git clone https://github.com/AuditTrace/core.git AuditTrace
+cd AuditTrace
+npm install
+npm run dev
+```
+
+> Se você já tiver clonado como `core`, renomeie antes de entrar na pasta: `mv core AuditTrace`.
+
+> [!NOTE]
+> Os comandos `npm install` e `npm run dev` passam a valer assim que a base em Vite for inicializada no repositório.
+
 ## Registro de IA e decisões
 
 - Apoio inicial de IA utilizado para ideação, consolidação de escopo e design preliminar, sujeito à revisão, validação técnica e adaptação contínua pela equipe durante a implementação.
