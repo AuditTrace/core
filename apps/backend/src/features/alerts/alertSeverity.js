@@ -10,6 +10,10 @@ export const SEVERITY_LEVELS = Object.freeze({
 
 const VALID_SEVERITIES = new Set(Object.values(SEVERITY_LEVELS))
 
+/**
+ * Mapeamento provisório de severidade por regra para desenvolvimento paralelo.
+ * Definição definitiva depende de alinhamento com a equipe.
+ */
 const DEFAULT_SEVERITY_BY_POLICY = Object.freeze({
   R01: SEVERITY_LEVELS.HIGH,
   R02: SEVERITY_LEVELS.CRITICAL,
@@ -42,7 +46,14 @@ export function createDomainError(code, message) {
  */
 export function classifyAlertSeverity(policyCode, explicitSeverity) {
   if (explicitSeverity !== undefined && explicitSeverity !== null) {
-    const normalized = String(explicitSeverity).trim().toLowerCase()
+    if (typeof explicitSeverity !== 'string') {
+      throw createDomainError(
+        'VALIDATION_ERROR',
+        'severity must be a valid string',
+      )
+    }
+
+    const normalized = explicitSeverity.trim().toLowerCase()
     if (!VALID_SEVERITIES.has(normalized)) {
       throw createDomainError(
         'VALIDATION_ERROR',

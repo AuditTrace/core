@@ -1,7 +1,8 @@
 import { createDomainError } from './alertSeverity.js'
 
 /**
- * Cria uma cópia rasa do alerta para evitar mutação externa do registro armazenado.
+ * Cria uma cópia rasa do alerta e do array `evidenceIds` para evitar mutação
+ * externa do registro armazenado. Custo O(1 + k), onde k = `evidenceIds.length`.
  *
  * @param {object} alert
  * @returns {object}
@@ -14,14 +15,37 @@ function cloneAlert(alert) {
 }
 
 /**
+ * Verifica se um alerta atende aos filtros simples informados.
+ *
+ * @param {object} alert
+ * @param {object} [filters]
+ * @returns {boolean}
+ */
+function matchesFilters(alert, filters = {}) {
+  if (filters.policyCode && alert.policyCode !== filters.policyCode) {
+    return false
+  }
+  if (filters.severity && alert.severity !== filters.severity) {
+    return false
+  }
+  if (filters.status && alert.status !== filters.status) {
+    return false
+  }
+  if (filters.subjectId && alert.subjectId !== filters.subjectId) {
+    return false
+  }
+  return true
+}
+
+/**
  * Repositório em memória (mock descartável) para a feature `alerts`.
  * Utiliza `Map` para indexação e busca por ID em O(1) médio.
  *
- * Complexidade Big O:
- * - save:     O(1) médio em tempo e espaço
- * - findById: O(1) médio em tempo, O(1) espaço
- * - has:      O(1) médio em tempo, O(1) espaço
- * - findAll:  O(n) tempo e espaço
+ * Complexidade Big O (considerando k = quantidade de evidências por alerta):
+ * - save:     O(1 + k) médio em tempo e espaço (devido à cópia de `evidenceIds`)
+ * - findById: O(1 + k) médio em tempo e espaço (devido à cópia de `evidenceIds`)
+ * - has:      O(1) médio em tempo e espaço (não realiza cópia)
+ * - findAll:  O(n + E) em tempo e espaço, onde n = total de alertas e E = total de evidências copiadas
  */
 export function createInMemoryAlertRepository() {
   /** @type {Map<string, object>} */
@@ -51,7 +75,7 @@ export function createInMemoryAlertRepository() {
   }
 
   /**
-   * Busca um alerta pelo ID em O(1) médio.
+   * Busca um alerta pelo ID em O(1 + k) médio.
    *
    * @param {string} alertId
    * @returns {Promise<object | null>}
@@ -72,12 +96,19 @@ export function createInMemoryAlertRepository() {
   }
 
   /**
-   * Lista todos os alertas armazenados em O(n).
+   * Lista os alertas armazenados aplicando filtros opcionais em O(n + E).
    *
+   * @param {{ filters?: object }} [params]
    * @returns {Promise<object[]>}
    */
-  async function findAll() {
-    return Array.from(alertsById.values(), cloneAlert)
+  async function findAll({ filters } = {}) {
+    const result = []
+    for (const alert of alertsById.values()) {
+      if (matchesFilters(alert, filters)) {
+        result.push(cloneAlert(alert))
+      }
+    }
+    return result
   }
 
   return {

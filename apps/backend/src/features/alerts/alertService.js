@@ -1,6 +1,28 @@
 import { classifyAlertSeverity, createDomainError } from './alertSeverity.js'
 
 /**
+ * Valida e normaliza um campo string opcional antes da persistência.
+ *
+ * @param {unknown} value
+ * @param {string} fieldName
+ * @returns {string | null}
+ */
+function parseOptionalString(value, fieldName) {
+  if (value === undefined || value === null) {
+    return null
+  }
+
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw createDomainError(
+      'VALIDATION_ERROR',
+      `${fieldName} must be a non-empty string when provided`,
+    )
+  }
+
+  return value.trim()
+}
+
+/**
  * Deduplica e valida os IDs de evidência utilizando `Set` em O(k),
  * onde k é a quantidade de evidências recebidas.
  *
@@ -31,22 +53,29 @@ function normalizeEvidenceIds(evidenceIds = []) {
 
 /**
  * Cria o serviço da feature `alerts` com injeção explícita de repositório
- * e fila FIFO opcional (atualizada somente após confirmação da persistência).
+ * e fila FIFO obrigatória (atualizada somente após confirmação da persistência).
  *
  * @param {{
  *   alertRepository: {
  *     save: (alert: object) => Promise<object>,
  *     findById: (alertId: string) => Promise<object | null>,
- *     findAll: () => Promise<object[]>
+ *     findAll: (params?: { filters?: object }) => Promise<object[]>
  *   },
- *   alertQueue?: { enqueue: (value: string) => number } | null
+ *   alertQueue: { enqueue: (value: string) => number }
  * }} dependencies
  */
-export function createAlertsService({ alertRepository, alertQueue = null }) {
+export function createAlertsService({ alertRepository, alertQueue }) {
   if (!alertRepository) {
     throw createDomainError(
       'VALIDATION_ERROR',
       'alertRepository dependency is required',
+    )
+  }
+
+  if (!alertQueue || typeof alertQueue.enqueue !== 'function') {
+    throw createDomainError(
+      'VALIDATION_ERROR',
+      'alertQueue dependency with enqueue is required',
     )
   }
 
@@ -92,22 +121,22 @@ export function createAlertsService({ alertRepository, alertQueue = null }) {
       )
     }
 
-    const id =
-      typeof input.id === 'string' && input.id.trim().length > 0
-        ? input.id.trim()
-        : nextAlertId()
-
+    const explicitId = parseOptionalString(input.id, 'id')
+    const subjectType = parseOptionalString(input.subjectType, 'subjectType')
+    const subjectName = parseOptionalString(input.subjectName, 'subjectName')
+    const description = parseOptionalString(input.description, 'description')
     const evidenceIds = normalizeEvidenceIds(input.evidenceIds)
     const severity = classifyAlertSeverity(policyCode, input.severity)
+    const id = explicitId ?? nextAlertId()
 
     const alert = {
       id,
       policyCode,
       subjectId,
-      subjectType: input.subjectType ?? null,
-      subjectName: input.subjectName ?? null,
+      subjectType,
+      subjectName,
       title,
-      description: input.description ?? null,
+      description,
       severity,
       evidenceIds,
       evidenceAvailable: evidenceIds.length > 0,
@@ -120,21 +149,23 @@ export function createAlertsService({ alertRepository, alertQueue = null }) {
     const persisted = await alertRepository.save(alert)
 
     // Atualiza a fila em memória somente após a persistência confirmar.
-    if (alertQueue) {
-      alertQueue.enqueue(persisted.id)
-    }
+    alertQueue.enqueue(persisted.id)
 
     return persisted
   }
 
   /**
-   * Consulta um alerta por ID em O(1) médio no repositório em memória.
+   * Consulta um alerta por ID em O(1 + k) médio no repositório em memória.
    *
    * @param {{ alertId: string }} params
    * @returns {Promise<object>}
    */
   async function getAlert({ alertId }) {
-    const alert = await alertRepository.findById(alertId)
+    if (typeof alertId !== 'string' || alertId.trim().length === 0) {
+      throw createDomainError('VALIDATION_ERROR', 'alertId is required')
+    }
+
+    const alert = await alertRepository.findById(alertId.trim())
     if (!alert) {
       throw createDomainError('NOT_FOUND', `Alert not found: ${alertId}`)
     }
@@ -142,12 +173,24 @@ export function createAlertsService({ alertRepository, alertQueue = null }) {
   }
 
   /**
-   * Lista todos os alertas cadastrados.
+   * Lista alertas aplicando filtros opcionais conforme `docs/module-contracts.md`.
+   * Leituras e filtros não alteram a ordem da fila FIFO.
    *
+   * @param {{ filters?: object }} [params]
    * @returns {Promise<object[]>}
    */
-  async function listAlerts() {
-    return alertRepository.findAll()
+  async function listAlerts({ filters } = {}) {
+    if (
+      filters !== undefined &&
+      (!filters || typeof filters !== 'object' || Array.isArray(filters))
+    ) {
+      throw createDomainError(
+        'VALIDATION_ERROR',
+        'filters must be a plain object',
+      )
+    }
+
+    return alertRepository.findAll({ filters })
   }
 
   return {
