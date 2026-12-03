@@ -11,14 +11,25 @@ de alertas/auditoria e a persistência real exige alinhamento com suas responsá
 - `POST /api/purchases`, `GET /api/purchases`, `GET /api/purchases/:purchaseId`,
   `POST /api/purchases/:purchaseId/approvals` e
   `PATCH /api/purchases/:purchaseId` (alteração do valor).
+- `GET /api/purchases/:purchaseId/history` lista aprovações e
+  `GET /api/purchases/:purchaseId/trace` expõe aprovações, alertas e eventos
+  efetivamente fornecidos pelos leitores injetados. Se um leitor externo não
+  estiver disponível, seu campo é `null`, não um registro fictício.
+- `POST /api/purchases/:purchaseId/rejection` é fluxo demonstrativo **provisório**:
+  muda o estado para `rejected` e grava um evento de auditoria, sem criar alerta.
+  Nome da rota, motivo opcional e efeito de auditoria dependem de alinhamento.
+- `GET /api/purchases/demo-actors` lista atores da demonstração local. Fora
+  dessa composição, responde `503`.
 - R02 bloqueia a autoaprovação, registra alerta e evento no mock transacional
   antes da resposta 409 e mantém a compra pendente.
 - R01 invalida a aprovação vigente somente quando o valor de uma compra aprovada
   muda. O histórico é mantido; a compra volta a pendente, gera alerta/evento e
   pode receber uma nova aprovação.
 - A página de compras consulta a API e oferece cadastro, detalhe, aprovação,
-  edição do valor, busca, filtros e ordenação local. Os IDs de ator são simulados;
-  não há autenticação ou permissões reais.
+  edição do valor, busca, filtros e ordenação local. A Central de aprovações
+  destaca pendências e reaprovações; o modal de análise mostra dados da compra
+  e registros efetivamente retornados pela API antes da decisão. Os IDs de ator
+  são simulados; não há autenticação ou permissões reais.
 
 ## Limites da demonstração
 
@@ -26,14 +37,83 @@ O repositório `repository.memory.js` e o mock `governance.memory.js` armazenam
 dados apenas durante o processo Node. Reiniciar o servidor apaga os dados. O
 mock de transação prepara alterações e as confirma ao final do callback, mas
 **não é uma transação PostgreSQL**. Não há fallback silencioso para ele:
-`demo.server.js` o escolhe explicitamente. A página requer esse servidor na
-porta 3000 enquanto a montagem no `app.js` principal estiver pendente.
+`demo.server.js` e `preview.server.js` o escolhem explicitamente. Com Vite, a
+página usa o servidor de API na porta 3000; a pré-visualização integrada serve
+a página e a API na porta 5174. A montagem no `app.js` principal segue pendente.
 
-A rejeição de compra não foi implementada: estado resultante, justificativa,
-efeitos de auditoria e endpoint permanecem decisões compartilhadas pendentes
-nos contratos. A integração Supabase depende da tabela proposta de aprovações,
+IDs são strings opacas sensíveis a maiúsculas/minúsculas, sem espaços nas
+extremidades; a API os rejeita em vez de normalizar silenciosamente. O limite
+monetário provisório é 1 a 999.999.999.999 centavos (`numeric(12,2)`).
+`description` e `businessJustification` permanecem opcionais conforme o
+contrato proposto. Todas essas decisões exigem confirmação coletiva.
+
+## Alternância e permissões demonstrativas
+
+`actors.demo.js` define um diretório local injetado por `demo.app.js` nos dois
+servidores de prévia. Os IDs `USR-001` a `USR-003` acompanham o mock do App
+Shell; `USR-004` é um ator adicional com dupla capacidade para demonstrar R02.
+São fixtures, não usuários do Supabase nem perfis oficiais. O frontend carrega
+a lista pela API, sem manter outra lista de atores. A seleção fica no estado
+local da página de Compras: não toca na `identityStore` global, em outras
+páginas nem nos dados do servidor. Ao trocar o ator, modais de operação são
+fechados, o motivo de rejeição é limpo e o formulário de cadastro é remontado.
+Durante uma escrita, a troca fica bloqueada. Ao voltar à rota, o ator local
+retorna ao solicitante padrão; as compras persistem enquanto o processo Node
+estiver ativo.
+
+| Ator | Capacidades locais |
+| --- | --- |
+| `USR-001` auditor | Consulta compras e registros disponíveis; não escreve. |
+| `USR-002` solicitante | Cria e altera as próprias compras; não decide. |
+| `USR-003` aprovador | Decide compras de terceiros; não cria nem altera. |
+| `USR-004` solicitante/aprovador | Cria, altera as próprias compras e decide compras de terceiros; aprovação própria ativa R02. |
+
+O formulário de cadastro aparece somente para os perfis que podem solicitar.
+O solicitante dispõe de um filtro local **Minhas solicitações**, sem restringir
+a visibilidade pela API. A Central mostra primeiro compras pendentes na
+ordenação por cadastro, um botão de análise por compra, indicadores de
+pendências, aprovações e reaprovações, e um filtro rápido. O indicador de
+reaprovação usa o histórico já exposto por `GET /:purchaseId/history` para
+cada compra pendente: só conta aprovações efetivamente invalidadas. Se a
+consulta falhar, indica indisponibilidade, sem inventar resultados. O ator
+duplo mantém a ação de autoaprovação **apenas para demonstrar R02**, não como
+recomendação de produto. O auditor pode consultar histórico, alertas e eventos
+relacionados às compras, sem ações de escrita.
+
+No modal, descrição e justificativa aparecem como não informadas quando
+ausentes. A rejeição permanece um fluxo demonstrativo provisório; o motivo
+opcional é enviado ao backend e registrado no evento de auditoria do mock.
+
+O backend demonstrativo valida ID, existência e capacidade. Ator desconhecido
+recebe `404 ACTOR_NOT_FOUND`; falta de capacidade recebe `403 ACTOR_FORBIDDEN`;
+autoaprovação por quem **possui** capacidade de aprovar recebe `409
+SELF_APPROVAL_FORBIDDEN`, após alerta e auditoria no mock. Assim, ausência de
+permissão e R02 são resultados distintos. O `actorId` continua sendo declarado
+pelo cliente: estas verificações **não são autenticação nem autorização segura
+de produção**. Sem o diretório injetado, R02 e validação de IDs continuam,
+mas não há checagem de capacidade. A integração futura com a identidade
+coletiva depende de alinhamento com Victória; a troca de fixture por usuários
+do banco depende de Bruna e não é pressuposta aqui. O seed v2 usa outros IDs.
+
+### Roteiro de apresentação
+
+1. Escolha `USR-002`, crie uma compra de `R$ 4.500,00` com `SUP-001` e mostre
+   que está pendente, sem ação de aprovação para esse perfil.
+2. Escolha `USR-003`, abra o mesmo pedido e aprove pelo modal.
+3. Retorne a `USR-002`, altere para `R$ 5.200,00` e mostre R01, histórico,
+   alerta, auditoria e necessidade de nova decisão.
+4. Volte a `USR-003`, re-aprove e compare as duas aprovações históricas.
+5. Escolha `USR-004`, crie outra compra e tente aprová-la: a API responde
+   `409` por R02 e preserva a compra pendente e os efeitos do mock.
+6. Escolha `USR-001` para consultar sem ações de escrita.
+7. Navegue para outra página e verifique que a seleção local não mudou a
+   identidade global do App Shell.
+
+A integração Supabase depende da tabela de aprovações na branch de schema v2,
 dos campos finais, da estratégia transacional e do alinhamento com as
 responsáveis por banco, alertas, auditoria e integração.
+O mock faz pré-validação antes de aplicar operações síncronas em memória; isso
+não garante atomicidade entre serviços nem equivale a transação PostgreSQL.
 
 ## Complexidade e validação
 
@@ -43,6 +123,22 @@ responsáveis por banco, alertas, auditoria e integração.
 O(k log k), depois de indexar a ordem de inserção em O(n). O histórico de
 aprovações por compra é um array: localizar a aprovação vigente custa O(a),
 onde `a` é o número de aprovações daquela compra.
+O diretório constrói um `Map` em O(u) tempo/espaço para `u` atores; consulta
+um ator em O(1) médio e listagem copia O(u) itens. A troca local procura em
+O(u), sem percorrer ou alterar compras. Listar/filtrar compras usa O(n) tempo
+e espaço para as cópias; ordenar `k` visíveis custa O(k log k) tempo e O(k)
+espaço adicional. A linha do tempo junta `m=a+l+e` aprovações, alertas e
+eventos em O(m log m) tempo e O(m) espaço, além do custo dos leitores externos.
+Identificar reaprovações faz até `p` consultas HTTP de histórico para `p`
+compras pendentes. No cliente, examinar os respectivos históricos custa
+O(a_total) tempo e O(a_total + p) espaço, onde `a_total` é o total de aprovações
+retornadas; no mock, cada consulta copia O(a) aprovações. O indicador não usa
+dados fixos. A alternativa de agregar essa projeção na listagem reduziria as
+requisições, mas alteraria o contrato HTTP compartilhado e exige alinhamento.
+Arrays para buscar um ator custariam O(u) em cada operação do backend; usar o
+estado global do App Shell quebraria o isolamento da demonstração. Nenhuma
+estrutura acadêmica foi acrescentada artificialmente. Fila, lista ligada e
+DFS continuam sob responsabilidade dos respectivos módulos da equipe.
 
 Execute `node --test apps/backend/src/features/purchases/*.test.js` para
 verificar casos de regra, falha de auditoria e fluxo HTTP. Há
@@ -55,3 +151,10 @@ compras, a regra R01/R02, a rota HTTP e a página. A equipe deve revisar os
 campos, estados, comportamento de rejeição, transações e integração antes
 da incorporação ao produto; estes pontos não foram atribuídos como decisões
 aprovadas.
+Em 03/12/2026, a IA também sugeriu o diretório demonstrativo, checagens de
+capacidade no serviço, roteiro de R01/R02 e testes de alternância. Essas
+sugestões foram adaptadas à feature e verificadas em testes locais; a revisão
+humana independente da equipe continua pendente.
+No refinamento visual da mesma data, a IA auxiliou a destacar a Central de
+aprovações, o modal de análise e o indicador de reaprovação derivado do
+histórico; o fluxo foi conferido na prévia local, sem validar integração real.
