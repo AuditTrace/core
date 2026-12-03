@@ -11,7 +11,7 @@ O **AuditTrace** é uma camada didática de apoio à decisão para auditoria de 
 
 - **Antes da contratação:** avalia critérios de segurança e dependências diretas e indiretas do fornecedor.
 - **Durante a compra:** aplica regras de aprovação e segregação de funções.
-- **Após a detecção:** organiza alertas em fila para revisão, vincula evidências e registra decisões justificadas.
+- **Após a detecção:** organiza alertas em fila para revisão, vincula evidências e registra decisões; os campos e a obrigatoriedade de justificativa seguem as pendências documentadas.
 
 ## Regras de política (GRC)
 
@@ -19,30 +19,31 @@ As políticas simuladas são inspiradas em controles selecionados da ISO/IEC 270
 
 | Regra | Prioridade | Comportamento | Referência |
 | :--- | :--- | :--- | :--- |
-| **R01** | P0 | Alterar um valor já aprovado invalida a aprovação anterior e exige nova aprovação. | Política interna |
-| **R02** | P0 | Impede que o solicitante aprove o próprio pedido, mantendo pendência e registrando a tentativa. | A.5.3 |
-| **R03** | P1 | Gera alerta e encaminha para revisão quando um fornecedor crítico não possui avaliação suficiente. | A.5.19 |
-| **R04** | P1 | Detecta dependência direta ou indireta crítica na cadeia de fornecedores, registrando caminho e evidências. | A.5.21 |
+| **R01** | P0 | Alterar o valor aprovado invalida a aprovação anterior, exige nova aprovação e registra um alerta e um evento de auditoria. | Política interna |
+| **R02** | P0 | Bloqueia a autoaprovação e mantém a compra pendente; persiste alerta e evento de auditoria antes de responder HTTP `409`. | A.5.3 |
+| **R03** | P1 | Avalia fornecedores críticos sem avaliação atual; detalhes de criticidade e suficiência da avaliação seguem pendentes de alinhamento. | A.5.19 |
+| **R04** | P1 | Analisa riscos indiretos na cadeia de fornecedores e apresenta caminho de evidência; critérios de risco seguem pendentes de alinhamento. | A.5.21 |
 
 ## Estruturas de dados e algoritmos
 
-A lógica central (`core`) é implementada em JavaScript puro, sem dependências de framework, para permitir testes diretos com `console.assert`:
+As regras ficam nas features responsáveis. `core` é reservado a contratos e mecanismos genuinamente compartilhados; não é um motor central de políticas. As estruturas e algoritmos acadêmicos são implementados em JavaScript, sem dependências de framework, e testados com `console.assert`:
 
-- **Lista ligada própria (sem classes):** armazena o histórico de eventos por pedido (`append` na cauda em $O(1)$ e leitura recursiva em $O(n)$).
+- **Lista ligada própria (sem classes):** armazena o histórico de eventos; o escopo e a ordenação (por pedido ou global) ainda precisam de alinhamento. `append` na cauda em $O(1)$ e leitura recursiva em $O(n)$.
 - **Fila FIFO:** organiza os alertas aguardando revisão ($O(1)$ para enfileirar e desenfileirar).
 - **Map e Set:** indexam pedidos, fornecedores e alertas por ID, além de garantir unicidade e controle de visitados ($O(1)$ médio).
 - **DFS recursiva:** percorre o grafo de dependências de fornecedores para identificar riscos indiretos e evitar ciclos ($O(V + E)$).
 
 ## Escopo do MVP
 
-- **P0 (Base):** pedidos e usuários fictícios em memória, aprovação e alteração de valor, regras R01/R02, lista ligada, fila FIFO, evidências e revisão justificada.
+- **P0 (Base):** pedidos e atores simulados, aprovação e alteração de valor, regras R01/R02, lista ligada, fila FIFO, evidências e revisão. Campos/estados e exigência de justificativa seguem os contratos e pendências documentados.
 - **P1 (Diferencial):** fornecedores fictícios, critérios inspirados na ISO, regras R03/R04, DFS recursiva e recomendação explicável.
 - **P2 (Acabamento):** interface React com dashboard, timeline de auditoria, grafo de dependências e filtros.
 
 ## Tecnologias
 
-- **Front-end:** Vite (React)
-- **Back-end:** Supabase
+- **Front-end:** React, Vite, JavaScript, Tailwind CSS v4, shadcn/ui, React Router e Zustand quando necessário para estado compartilhado.
+- **Back-end:** Node.js 24, Express, JavaScript com ES Modules, Supabase/PostgreSQL.
+- **Pacotes:** npm Workspaces, com `package-lock.json` centralizado na raiz.
 
 ## Como clonar e instanciar o projeto
 
@@ -51,7 +52,8 @@ Ao clonar diretamente do GitHub, o padrão é criar uma pasta chamada `core`. Pa
 ### Pré-requisitos
 
 - [Git](https://git-scm.com/)
-- [Node.js](https://nodejs.org/) (versão LTS recomendada)
+- Node.js **24.19.0** (referência em `.nvmrc` e `package.json`).
+- npm **11 ou superior**, conforme `package.json`.
 
 ### Windows (PowerShell ou Prompt de Comando)
 
@@ -59,8 +61,16 @@ Ao clonar diretamente do GitHub, o padrão é criar uma pasta chamada `core`. Pa
 git clone https://github.com/AuditTrace/core.git AuditTrace
 cd AuditTrace
 npm install
-npm run dev
+npm run dev:frontend
 ```
+
+Em outro terminal, na raiz do repositório:
+
+```powershell
+npm run dev:backend
+```
+
+`npm run dev` é um atalho apenas para o frontend. Os servidores de desenvolvimento do frontend e do backend são iniciados separadamente. Consulte [CONTRIBUTING.md](CONTRIBUTING.md) para comandos, validações e fluxo de contribuição.
 
 > Se você já tiver clonado como `core`, renomeie antes de entrar na pasta: `Rename-Item core AuditTrace` (PowerShell) ou `ren core AuditTrace` (CMD).
 
@@ -70,13 +80,26 @@ npm run dev
 git clone https://github.com/AuditTrace/core.git AuditTrace
 cd AuditTrace
 npm install
-npm run dev
+npm run dev:frontend
 ```
+
+Em outro terminal, na raiz do repositório:
+
+```bash
+npm run dev:backend
+```
+
+`npm run dev` é um atalho apenas para o frontend. Os servidores de desenvolvimento do frontend e do backend são iniciados separadamente. Consulte [CONTRIBUTING.md](CONTRIBUTING.md) para comandos, validações e fluxo de contribuição.
 
 > Se você já tiver clonado como `core`, renomeie antes de entrar na pasta: `mv core AuditTrace`.
 
-> [!NOTE]
-> Os comandos `npm install` e `npm run dev` passam a valer assim que a base em Vite for inicializada no repositório.
+### Documentação do projeto
+
+- [AGENTS.md](AGENTS.md): orientações operacionais para agentes de IA.
+- [CONTRIBUTING.md](CONTRIBUTING.md): ambiente e fluxo de contribuição.
+- [Arquitetura](docs/architecture.md), [modelo de dados](docs/data-model.md), [contratos HTTP](docs/api-contracts.md) e [contratos entre módulos](docs/module-contracts.md).
+- [Manual Técnico](docs/MANUAL_TECNICO.md): requisitos acadêmicos, estruturas, algoritmos, Big O, GRC e registro de IA.
+- [Divisão de tarefas](docs/DIVISAO_DE_TAREFAS.md) e [onboarding](docs/ONBOARDING.md).
 
 ## Registro de IA e decisões
 

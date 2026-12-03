@@ -1,6 +1,6 @@
 # Contratos entre módulos do AuditTrace
 
-**Status:** proposta para desenvolvimento paralelo. Este documento descreve contratos internos do backend; métodos HTTP, payloads públicos e códigos HTTP permanecem em [api-contracts.md](./api-contracts.md). Assinaturas e campos marcados como candidatos precisam de alinhamento antes de serem tratados como definitivos.
+**Status:** proposta para desenvolvimento paralelo. Este documento descreve contratos internos do backend; métodos HTTP, payloads públicos e códigos HTTP permanecem em [api-contracts.md](./api-contracts.md). Limites e decisões técnicas ficam em [architecture.md](./architecture.md), regras e requisitos acadêmicos em [MANUAL_TECNICO.md](./MANUAL_TECNICO.md), e ownership em [DIVISAO_DE_TAREFAS.md](./DIVISAO_DE_TAREFAS.md). Assinaturas e campos marcados como candidatos precisam de alinhamento antes de serem tratados como definitivos.
 
 ## Convenções compartilhadas
 
@@ -16,7 +16,7 @@
 
 As entradas marcadas como `{ filters }`, `reason?` ou `justification?` têm campos opcionais; listas de filtros e obrigatoriedade dos campos ainda precisam de definição. `Purchase`, `Supplier`, `Approval`, `Assessment`, `Alert`, `AuditEvent`, `Evidence` e `Policy` são objetos simples documentados em JSDoc, não classes.
 
-### Compras e governança — Julia (`purchases`)
+### Compras e governança (`purchases`)
 
 | Função                                                       | Parâmetros e retorno                                                                                                                                     | Erros, efeitos e dependências                                                                                                                                                                                                                                                               |
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -29,7 +29,7 @@ As entradas marcadas como `{ filters }`, `reason?` ou `justification?` têm camp
 
 `approvePurchase` representa a decisão de aprovar; não implica um processo separado de solicitação. Um eventual endpoint ou caso de uso de solicitação só será adicionado se a equipe definir esse fluxo.
 
-### Fornecedores, GRC e políticas — Eliana (`suppliers`, `policies`)
+### Fornecedores, GRC e políticas (`suppliers`, `policies`)
 
 | Função                                                                         | Parâmetros e retorno                                                                                                                 | Erros, efeitos e dependências                                                                                                                                                                                              |
 | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -41,16 +41,16 @@ As entradas marcadas como `{ filters }`, `reason?` ou `justification?` têm camp
 | `runSupplierRiskChecks({ supplierId })`                                        | Retorno candidato: `Promise<{ supplierId, findings, alertsCreated, auditEvents }>`; o formato final depende dos critérios aprovados. | `NOT_FOUND`, `PERSISTENCE_ERROR`. Aplica R03/R04 somente segundo gatilhos aprovados e solicita persistência a alertas/auditoria. Criticidade, validade de avaliação, critério de risco e deduplicação continuam pendentes. |
 | `listPolicies()` / `getPolicy({ policyCode })`                                 | Retornam `Promise<Policy[]>` / `Promise<Policy>`.                                                                                    | `NOT_FOUND` na consulta individual e `PERSISTENCE_ERROR`. Leitura por `policyRepository`; catálogo não executa regras carregadas como código.                                                                              |
 
-### Alertas, fila e revisão — Huann (`alerts`)
+### Alertas, fila e revisão (`alerts`)
 
 | Função                                                         | Parâmetros e retorno                                                                                                                                | Erros, efeitos e dependências                                                                                                                                                                                                                     |
 | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `createAlert(input, { transaction? } = {})`                    | Entrada candidata: `{ policyCode, subjectId, subjectType?, subjectName?, title, description?, severity?, evidenceIds? }`; retorna `Promise<Alert>`. | `VALIDATION_ERROR`, `PERSISTENCE_ERROR`. Persiste alerta e enfileira após confirmação. Campos e estados permitidos não estão aprovados. Pode receber contexto transacional opaco de quem coordena o caso de uso.                                  |
 | `listAlerts({ filters } = {})`                                 | Retorna `Promise<Alert[]>`.                                                                                                                         | `VALIDATION_ERROR`, `PERSISTENCE_ERROR`. Filtros de leitura não alteram FIFO.                                                                                                                                                                     |
-| `peekNextAlert()`                                              | Retorna `Promise<Alert                                                                                                                              | null>`.                                                                                                                                                                                                                                           | Erro de persistência se não puder carregar/reidratar. Não remove da fila. |
-| `reviewAlert({ alertId, actorId, decision?, justification? })` | Retorno candidato: `Promise<{ alert, auditEvent }>` .                                                                                               | `NOT_FOUND`, `VALIDATION_ERROR`, `CONFLICT`, `PERSISTENCE_ERROR`. Persiste revisão e evento e atualiza FIFO após confirmação. Restrição a revisar apenas a cabeça, estados, decisão e justificativa obrigatória não são definidos neste contrato. |
+| `peekNextAlert()`                                              | Retorna `Promise<Alert>` ou `null`.                                                                                                                 | Erro de persistência se não puder carregar/reidratar. Não remove da fila.                                                                                                                                                                         |
+| `reviewAlert({ alertId, actorId, decision?, justification? })` | Retorno candidato: `Promise<{ alert, auditEvent }>`; formato final depende das decisões pendentes.                                                  | `NOT_FOUND`, `VALIDATION_ERROR`, `CONFLICT`, `PERSISTENCE_ERROR`. Persiste revisão e evento e atualiza FIFO após confirmação. Restrição a revisar apenas a cabeça, estados, decisão e justificativa obrigatória não são definidos neste contrato. |
 
-### Banco, auditoria e evidências — Bruna (`audit`)
+### Banco, auditoria e evidências (`audit`)
 
 | Função                                                  | Parâmetros e retorno                                                                                                                                            | Erros, efeitos e dependências                                                                                                                                                                                                                  |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -61,7 +61,7 @@ As entradas marcadas como `{ filters }`, `reason?` ou `justification?` têm camp
 
 `transaction` é um contexto interno opaco, não payload HTTP. Seu formato e mecanismo concreto só serão definidos quando a estratégia Supabase/PostgreSQL for decidida; este documento não fixa RPC, driver ou outra implementação.
 
-### Dashboard e composição — Victória (`dashboard`)
+### Dashboard e composição (`dashboard`)
 
 | Função                  | Parâmetros e retorno                                                    | Erros, efeitos e dependências                                                                                                                            |
 | ----------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |

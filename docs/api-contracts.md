@@ -63,26 +63,26 @@ Listas usam `data: []`. Erro:
 
 ## Endpoints propostos
 
-| Método e path                                          | Uso                                                            | Respostas principais       |
-| ------------------------------------------------------ | -------------------------------------------------------------- | -------------------------- |
-| `GET /api/health`                                      | Health check existente.                                        | `200`                      |
-| `GET /api/dashboard/summary`                           | Agregados de leitura do dashboard.                             | `200`                      |
-| `GET /api/purchases`                                   | Listar compras.                                                | `200`                      |
-| `POST /api/purchases`                                  | Criar compra pendente.                                         | `201`, `400`               |
-| `GET /api/purchases/:purchaseId`                       | Consultar compra por ID textual.                               | `200`, `404`               |
-| `PATCH /api/purchases/:purchaseId`                     | Alterar campos aprovados; mudança de valor executa R01.        | `200`, `400`, `404`, `409` |
-| `POST /api/purchases/:purchaseId/approvals`            | Registrar pedido de aprovação.                                 | `201`, `400`, `404`, `409` |
-| `GET /api/suppliers`                                   | Listar fornecedores.                                           | `200`                      |
-| `GET /api/suppliers/:supplierId`                       | Consultar fornecedor.                                          | `200`, `404`               |
-| `POST /api/suppliers/:supplierId/security-assessments` | Registrar avaliação (usa tabela proposta).                     | `201`, `400`, `404`        |
-| `GET /api/suppliers/:supplierId/dependency-analysis`   | Calcular DFS em JS sem gravar.                                 | `200`, `404`               |
-| `POST /api/suppliers/:supplierId/risk-checks`          | Executar R03/R04 e persistir resultados. Gatilho pendente.     | `200`, `404`, `409`        |
-| `GET /api/policies`                                    | Consultar políticas predefinidas.                              | `200`                      |
-| `GET /api/alerts`                                      | Consultar alertas e aplicar filtros de leitura.                | `200`                      |
-| `GET /api/alerts/next`                                 | Consultar cabeça FIFO sem removê-la.                           | `200`, `404` se vazia      |
-| `POST /api/alerts/:alertId/reviews`                    | Registrar revisão; respeito à cabeça FIFO é proposta pendente. | `200`, `404`, `409`        |
-| `GET /api/audit-events?purchaseId=PO-1042`             | Consultar eventos associados a compra.                         | `200`, `400`               |
-| `GET /api/audit-events?supplierId=SUP-001`             | Consultar eventos associados a fornecedor.                     | `200`, `400`               |
+| Método e path                                          | Uso                                                                    | Respostas principais       |
+| ------------------------------------------------------ | ---------------------------------------------------------------------- | -------------------------- |
+| `GET /api/health`                                      | Health check existente.                                                | `200`                      |
+| `GET /api/dashboard/summary`                           | Agregados de leitura do dashboard.                                     | `200`                      |
+| `GET /api/purchases`                                   | Listar compras.                                                        | `200`                      |
+| `POST /api/purchases`                                  | Criar compra pendente.                                                 | `201`, `400`               |
+| `GET /api/purchases/:purchaseId`                       | Consultar compra por ID textual.                                       | `200`, `404`               |
+| `PATCH /api/purchases/:purchaseId`                     | Alterar campos aprovados; mudança de valor executa R01.                | `200`, `400`, `404`, `409` |
+| `POST /api/purchases/:purchaseId/approvals`            | Registrar a decisão de aprovar; não representa uma solicitação prévia. | `201`, `400`, `404`, `409` |
+| `GET /api/suppliers`                                   | Listar fornecedores.                                                   | `200`                      |
+| `GET /api/suppliers/:supplierId`                       | Consultar fornecedor.                                                  | `200`, `404`               |
+| `POST /api/suppliers/:supplierId/security-assessments` | Registrar avaliação (usa tabela proposta).                             | `201`, `400`, `404`        |
+| `GET /api/suppliers/:supplierId/dependency-analysis`   | Calcular DFS em JS sem gravar.                                         | `200`, `404`               |
+| `POST /api/suppliers/:supplierId/risk-checks`          | Executar R03/R04 e persistir resultados. Gatilho pendente.             | `200`, `404`, `409`        |
+| `GET /api/policies`                                    | Consultar políticas predefinidas.                                      | `200`                      |
+| `GET /api/alerts`                                      | Consultar alertas e aplicar filtros de leitura.                        | `200`                      |
+| `GET /api/alerts/next`                                 | Consultar cabeça FIFO sem removê-la.                                   | `200`, `404` se vazia      |
+| `POST /api/alerts/:alertId/reviews`                    | Registrar revisão; respeito à cabeça FIFO é proposta pendente.         | `200`, `404`, `409`        |
+| `GET /api/audit-events?purchaseId=PO-1042`             | Consultar eventos associados a compra.                                 | `200`, `400`               |
+| `GET /api/audit-events?supplierId=SUP-001`             | Consultar eventos associados a fornecedor.                             | `200`, `400`               |
 
 Os endpoints `risk-checks` e `reviews` tornam explícitos comandos que podem persistir vários registros. A equipe deve aprovar seus gatilhos e campos antes da implementação. Filtros e ordenações das respostas não alteram a fila FIFO.
 
@@ -115,7 +115,7 @@ Resposta `201` com a compra em estado interno/API equivalente a `pending_approva
 }
 ```
 
-Se a compra estiver aprovada, R01 invalida a aprovação histórica vigente, atualiza o valor e exige nova aprovação; persiste evento na mesma unidade transacional. Alterar outro campo não dispara R01.
+Se a compra estiver aprovada, R01 invalida a aprovação histórica vigente, atualiza o valor, exige nova aprovação e persiste um alerta e evento de auditoria como parte do caso de uso. Alterar outro campo não dispara R01. A estratégia transacional concreta permanece pendente e não é definida por este contrato HTTP.
 
 ### Registrar tentativa de aprovação
 
@@ -127,7 +127,7 @@ Se a compra estiver aprovada, R01 invalida a aprovação histórica vigente, atu
 }
 ```
 
-Se `actorId` for igual a `requesterId`, responder `409 Conflict` após persistir o evento da tentativa e o alerta. Não inserir uma aprovação válida.
+Se `actorId` for igual a `requesterId`, bloquear a operação, manter a compra pendente, persistir o alerta e o evento da tentativa e só então responder `409 Conflict`. Não inserir uma aprovação válida.
 
 ```json
 {
@@ -239,3 +239,4 @@ Services coordenam contratos públicos; não importam controllers ou arquivos in
 9. Escolha da unidade transacional (RPC ou conexão PostgreSQL) e ordenação persistente da lista ligada/fila após reinício.
 10. Estratégia RLS restritiva compatível com ausência de autenticação real no MVP. Não usar a política permissiva da PR em ambiente compartilhado.
 11. Nomes/carregamento de variáveis server-only. Qualquer credencial privilegiada do Supabase deve permanecer exclusivamente no backend e fora de `VITE_*`.
+12. Se haverá endpoint próprio para rejeição de compra e quais campos, estados e efeitos ele terá; não confundir com `approvePurchase` nem presumir justificativa/alerta sem aprovação.

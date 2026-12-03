@@ -11,6 +11,7 @@
 - Commits em português no padrão Conventional Commits, sem escopos entre parênteses.
 - Prefixo `/api`, sem versionamento inicial, uma instância do backend no MVP e atores simulados, sem autenticação real.
 - Os identificadores textuais existentes são preservados. Repositories isolam seu formato e os nomes do banco dos contratos em inglês da aplicação.
+- Node.js 24.19.0 como referência (`.nvmrc`); npm conforme `engines` no `package.json` (11 ou superior). Scripts raiz distinguem frontend e backend.
 - Valores em `numeric(12,2)` no PostgreSQL e inteiros em centavos nos contratos da API.
 - Políticas predefinidas e consultivas. R01 e R02 continuam regras operacionais do fluxo de compras; R03 e R04 produzem achados/alertas consultivos.
 - Lista ligada de auditoria e fila FIFO de alertas próprias, implementadas em JavaScript com funções e objetos, sem classes.
@@ -81,12 +82,12 @@ Um fluxo simples pode usar menos camadas. Não criar cinco arquivos por feature 
 
 ## Regras de negócio
 
-- **R01 — alteração após aprovação:** atualizar o valor aprovado invalida a aprovação correspondente, exige nova aprovação e registra evidência de auditoria. A tabela existente `pedidos_compra` (`purchase_orders` no modelo alvo) não guarda histórico suficiente; `purchase_approvals` é proposta para complementar o modelo.
-- **R02 — autoaprovação:** comparar ator aprovador e solicitante, bloquear a aprovação e persistir tentativa, alerta e evento de auditoria. Não criar aprovação válida.
-- **R03 — fornecedor crítico sem avaliação atual:** identificar avaliação inexistente ou vencida para fornecedor classificado como crítico; produzir evidência e alerta consultivo. `security_assessments` e a classificação de criticidade em `suppliers` são propostas; critério de criticidade ainda pendente.
-- **R04 — risco indireto em dependências:** construir o grafo com as relações persistidas, percorrê-lo usando DFS recursiva em JavaScript, detectar ciclos e retornar um caminho de evidência por fornecedor de risco encontrado.
+- **R01 — alteração após aprovação:** alterar valor invalida a aprovação correspondente, exige nova aprovação e registra alerta e evento de auditoria. A tabela existente `pedidos_compra` (`purchase_orders` no modelo alvo) não guarda histórico suficiente; `purchase_approvals` é proposta para complementar o modelo.
+- **R02 — autoaprovação:** comparar ator aprovador e solicitante, bloquear a aprovação, manter a compra pendente e persistir alerta e evento de auditoria antes da resposta HTTP `409`. Não criar aprovação válida.
+- **R03 — fornecedor crítico sem avaliação atual:** a hipótese inicial considera avaliação inexistente ou vencida. Critério de criticidade, suficiência e validade continuam pendentes; a verificação produz alerta consultivo conforme os critérios aprovados.
+- **R04 — risco indireto em dependências:** usar DFS recursiva em JavaScript, detectar ciclos e retornar um caminho de evidência por fornecedor de risco. Critério de risco, sentido das relações e detalhes da análise continuam pendentes.
 
-As compras pertencem a `purchases`; fornecedores, avaliações e análise de dependências a `suppliers`; fila e revisão a `alerts`; eventos e lista ligada a `audit`; catálogo consultivo a `policies`.
+As compras pertencem a `purchases`; fornecedores, avaliações e análise de dependências a `suppliers`; fila e revisão a `alerts`; eventos e lista ligada a `audit`; catálogo consultivo a `policies`. O escopo da lista ligada (por compra ou global) segue pendente, como detalhado em [MANUAL_TECNICO.md](./MANUAL_TECNICO.md).
 
 ## Estruturas acadêmicas e persistência
 
@@ -101,7 +102,7 @@ O banco conserva dados duráveis; as estruturas próprias realizam os algoritmos
 
 ## Consistência, transações e segurança
 
-Gravações que formam um único resultado de negócio devem confirmar juntas: compra, invalidação/aprovação e evento de auditoria em R01; evento e alerta da tentativa bloqueada em R02; alerta/evidência/evento de uma verificação concluída; revisão de alerta e evento. No bloqueio R02, confirmar o registro da tentativa antes de responder `409`; não lançar erro que reverta a transação já gravada.
+Gravações que formam um único resultado de negócio devem confirmar juntas: em R01, compra atualizada, aprovação invalidada, alerta e evento de auditoria; em R02, alerta e evento da tentativa bloqueada; além de alerta/evidência/evento de uma verificação concluída e revisão de alerta/evento. No bloqueio R02, persistir alerta e auditoria antes de responder `409`; não lançar erro que reverta a tentativa já gravada.
 
 Chamadas separadas do cliente Supabase não são uma transação conjunta. Antes da implementação, escolher uma operação transacional no limite do caso de uso, por função PostgreSQL/RPC ou conexão PostgreSQL com transação explícita. Manter o trigger append-only existente em `eventos_auditoria` (mapeado para `audit_events` no modelo alvo); ele impede edição/remoção comum, mas não substitui validação de inserção, autorização ou proteção contra operações privilegiadas. A equipe precisa definir escopo/ordenação da cadeia e garantir que inserções concorrentes apontem ao último evento.
 
@@ -111,15 +112,9 @@ Chamadas separadas do cliente Supabase não são uma transação conjunta. Antes
 
 ## Desenvolvimento em paralelo
 
-| Frente                                              | Responsabilidade                                                        | Contratos a alinhar                                                                 |
-| --------------------------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Arquitetura, infraestrutura, dashboard e integração | Montagem Express, conexão Supabase, integração, agregados do dashboard. | Transações, configuração server-side, envelope HTTP e mapeamentos dos repositories. |
-| Compras e governança                                | Compras, aprovações, R01/R02 e consumo de políticas.                    | Estado e histórico de aprovação, centavos, resultado do bloqueio.                   |
-| Fornecedores, GRC, riscos e políticas               | Criticidade, avaliações, dependências, R03/R04 e catálogo.              | Campos/validade da avaliação, arestas e caminho DFS.                                |
-| Auditoria e rastreabilidade                         | Eventos, lista ligada, consulta e evidências.                           | Escopo/ordem da cadeia, eventos e referências.                                      |
-| Alertas e revisão                                   | Persistência, fila FIFO e revisão.                                      | Estados, ordem persistida, evidência e atomicidade.                                 |
+[docs/DIVISAO_DE_TAREFAS.md](./DIVISAO_DE_TAREFAS.md) é a fonte de ownership das cinco pessoas e de suas contribuições. Cada feature mantém suas regras e repositories e expõe somente a superfície pública documentada em [module-contracts.md](./module-contracts.md). Alterações de dados persistidos seguem [data-model.md](./data-model.md); chamadas HTTP seguem [api-contracts.md](./api-contracts.md).
 
-Cada frente usa os contratos públicos e tabelas existentes; propostas novas só passam a ser usadas após aprovação. A integração combina interfaces no backend sem dependência de internals entre features.
+Cada frente pode desenvolver contra mocks que respeitem essas interfaces. Integração combina implementações por `app.js`, sem imports de internals ou dependências circulares. Propostas de schema/contrato passam a ser usadas após o alinhamento dos responsáveis e consumidores.
 
 ## Pendências de aprovação da equipe
 

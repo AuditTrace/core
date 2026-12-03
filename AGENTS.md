@@ -8,7 +8,7 @@ O AuditTrace é um projeto acadêmico de apoio à decisão para riscos e conform
 
 - Monorepo npm Workspaces. Frontend em `apps/frontend`; backend em `apps/backend`.
 - Frontend: React, Vite, JavaScript/JSX, Tailwind CSS v4, shadcn/ui, React Router e Zustand quando houver estado compartilhado real.
-- Backend: Node.js 24, Express, JavaScript com ES Modules; Supabase/PostgreSQL como persistência.
+- Backend: Node.js **24.19.0** como referência, Express, JavaScript com ES Modules; Supabase/PostgreSQL como persistência. npm deve satisfazer `engines` do `package.json` (npm 11 ou superior).
 - Fluxo obrigatório: React → Express → Supabase. Não consultar o banco diretamente do browser.
 - Organização feature-based. Cada módulo expõe sua superfície pública por `index.js`; repositories pertencem à feature que os utiliza.
 - `app.js` compõe e conecta implementações. Use `core` somente para contratos e mecanismos genuinamente compartilhados; não centralize regras em `engine.js`, nem crie event bus ou container de DI.
@@ -22,22 +22,23 @@ Antes de alterar contratos, regras ou persistência, consulte:
 - [docs/data-model.md](docs/data-model.md): schema existente, modelo alvo e pendências.
 - [docs/api-contracts.md](docs/api-contracts.md): contratos HTTP.
 - [docs/module-contracts.md](docs/module-contracts.md): contratos internos entre features.
+- [docs/MANUAL_TECNICO.md](docs/MANUAL_TECNICO.md): requisitos acadêmicos, algoritmos, GRC e registro de IA.
+- [docs/DIVISAO_DE_TAREFAS.md](docs/DIVISAO_DE_TAREFAS.md): referência de responsabilidades individuais e coletivas.
+- [docs/ONBOARDING.md](docs/ONBOARDING.md): entrada e fluxo inicial de trabalho da equipe.
 - [CONTRIBUTING.md](CONTRIBUTING.md): ambiente, Git, revisão e fluxo de contribuição.
 
 Diferencie sempre implementação existente, proposta e decisão pendente. Não trate exemplos ou protótipos como regras aprovadas.
 
 ## 4. Responsabilidades
 
-- **Victória:** arquitetura, infraestrutura, integração, dashboard, Design System e componentes compartilhados.
-- **Julia:** compras, governança, R01 e R02.
-- **Eliana:** fornecedores, GRC, políticas, DFS, R03 e R04.
-- **Bruna:** banco de dados, auditoria, evidências e lista ligada.
-- **Huann:** alertas, fila FIFO e revisão.
+Use [docs/DIVISAO_DE_TAREFAS.md](docs/DIVISAO_DE_TAREFAS.md) como fonte única das atribuições individuais. Não infira mudança de ownership a partir de uma tarefa ou contrato isolado.
 
 ## 5. Limites dos módulos
 
 - Uma feature não importa arquivos internos, repositories ou controllers de outra feature. Use somente as interfaces públicas descritas em `docs/module-contracts.md`.
 - A feature que possui a regra orquestra seu caso de uso. Compras coordena R01/R02; fornecedores coordena R03/R04; alertas coordena a revisão; auditoria não depende de módulos de negócio.
+- R01 inclui invalidação da aprovação, nova aprovação necessária, alerta e evento de auditoria. R02 bloqueia a autoaprovação, mantém a compra pendente e persiste alerta e evento antes de o controller responder HTTP `409`.
+- Detalhes ainda pendentes de R03/R04, estados, rejeição, FIFO e escopo da lista ligada permanecem pendentes; consulte o Manual Técnico e os contratos antes de assumir uma interpretação.
 - Alterações de schema pertencem à responsável por banco; alinhe a interface com ela antes de depender de campos ainda propostos.
 - Não altere módulo ou contrato compartilhado sob responsabilidade de outra pessoa sem discussão e alinhamento explícitos.
 
@@ -71,6 +72,7 @@ Diferencie sempre implementação existente, proposta e decisão pendente. Não 
 - Não coloque chaves privilegiadas, credenciais, tokens ou arquivos `.env` no Git, em logs, respostas HTTP ou frontend.
 - Credenciais privilegiadas Supabase são exclusivamente server-side. Nunca use prefixo `VITE_` para segredo.
 - A política RLS permissiva documentada na PR #2 deve ser substituída antes de usar banco compartilhado. `actorId` é simulado e não representa autenticação/autorização.
+- A existência da branch `develop` não implica um projeto, banco ou ambiente Supabase separado.
 - Não acesse nem altere Supabase remoto fora de uma tarefa explicitamente autorizada.
 
 ## 10. Qualidade e conclusão de tarefas
@@ -87,10 +89,11 @@ Se ambiente ou dependência impedir uma validação, informe a limitação sem i
 
 ## 11. Git e revisão
 
-- Desenvolva em branch de tarefa; não trabalhe diretamente em `main`.
-- Abra Pull Request com descrição do problema, solução, testes/validações e impactos em outros módulos.
-- Revisão por outro integrante antes do merge é convenção obrigatória da equipe. O ruleset não está sendo aplicado pelo plano atual do GitHub; a equipe deve cumprir a revisão mesmo sem bloqueio automático.
-- Não faça push, merge, rebase ou commit pertencente a outra pessoa. Nunca inclua credenciais, builds ou dependências instaladas.
+- Siga o fluxo descrito em [CONTRIBUTING.md](CONTRIBUTING.md): `main` é estável; `develop` integra funcionalidades e testes conjuntos; branches `feat/*`, `fix/*`, `chore/*`, `docs/*` e `refactor/*` partem de `develop` e abrem PR para `develop`.
+- A exceção inicial é `feat/project-foundation` → `main`. Depois do merge aprovado dessa PR, a equipe cria `develop` a partir de `main`.
+- Após validação integrada em `develop`, abra PR de `develop` para `main`. Não faça push diretamente em `main` ou `develop`.
+- Antes de qualquer merge, exija ao menos uma revisão independente. Isso é convenção obrigatória da equipe: o plano atual do GitHub não aplica rulesets ao repositório privado.
+- Não adotaremos o Git Flow completo com branches de release ou hotfix neste momento. Nunca inclua credenciais, builds ou dependências instaladas.
 
 ## 12. Mudanças compartilhadas
 
