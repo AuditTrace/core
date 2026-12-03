@@ -21,9 +21,17 @@ Estruturas e algoritmos acadêmicos devem funcionar em JavaScript puro, sem depe
 
 ### Algoritmo de Risco na Cadeia de Fornecedores (`DFS`)
 
-- **Representação:** listas de adjacência (`dependencies[]` em cada fornecedor).
-- **Funcionamento:** busca em profundidade (`DFS`) recursiva, visitando cada fornecedor uma única vez com `Set` e registrando predecessores para reconstruir o caminho até o risco e evitar ciclos.
-- **Complexidade:** $O(V + E)$ em tempo e $O(V)$ em espaço auxiliar (onde $V$ são fornecedores e $E$ são dependências).
+- **Representação:** listas de adjacência (`dependencies[]` em cada fornecedor); a aresta `A → B` significa que A depende de B.
+- **Funcionamento:** busca em profundidade (`DFS`) recursiva, usando `Map` para adjacências, `Set` para fornecedores visitados e índices do caminho ativo para identificar ciclos. Retorna um caminho de evidência por fornecedor de risco e ciclos como caminhos fechados.
+- **Complexidade:** a travessia é $O(V + E)$ em tempo e $O(V)$ em espaço auxiliar; materializar caminhos e ciclos custa adicionalmente $O(P)$, em que $P$ é a soma dos comprimentos retornados. A saída ocupa $O(P)$.
+
+### Critérios implementados na demonstração de fornecedores
+
+- Cada avaliação contém cinco respostas booleanas orientativas: política de segurança (`A.5.1`), controle de acesso (`A.5.15`), gestão de incidentes (`A.5.24`), cadeia de fornecimento (`A.5.21`) e vulnerabilidades técnicas (`A.8.8`).
+- O score é a porcentagem de respostas positivas, arredondada para inteiro. `low` = 80–100, `medium` = 50–79, `high` = abaixo de 50; sem avaliação vigente o nível é `unassessed`.
+- R03 identifica fornecedor de criticidade `critical` sem avaliação vigente. R04 considera risco níveis `medium`, `high` e `unassessed` nas dependências diretas ou indiretas. As regras são consultivas e não emitem alertas persistidos nesta versão.
+- Os níveis e cortes são critérios didáticos do módulo, não uma classificação exigida pela ISO nem evidência de certificação.
+- A implementação atual usa fixture em memória; reiniciar o processo restaura os dados iniciais.
 
 ---
 
@@ -64,12 +72,12 @@ Regras e efeitos permanecem nas features responsáveis. Não inferir que R03/R04
 
 > Políticas didáticas inspiradas em controles selecionados da ISO/IEC 27001:2022; não representam certificação oficial.
 
-| Regra   | Prioridade | Condição e Resposta                                                                                                                                                                 | Controle de Referência                             |
-| :------ | :--------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------- |
-| **R01** | P0         | Alterar valor aprovado invalida a aprovação anterior, exige nova aprovação e registra alerta e evento de auditoria.                                                                 | Política interna                                   |
-| **R02** | P0         | Bloquear autoaprovação, manter a compra pendente e persistir alerta e evento da tentativa antes da resposta HTTP `409`.                                                             | `A.5.3` (Segregação de funções)                    |
-| **R03** | P1         | A hipótese inicial considera fornecedor crítico sem avaliação atual (ausente ou vencida) e gera alerta consultivo. Criticidade, suficiência e validade detalhadas seguem pendentes. | `A.5.19` (Segurança nas relações com fornecedores) |
-| **R04** | P1         | Analisar risco indireto na cadeia com DFS recursiva, tratamento de ciclos e caminho de evidência. Critério de risco e semântica das dependências seguem pendentes.                  | `A.5.21` (Cadeia de fornecimento de TIC)           |
+| Regra   | Prioridade | Condição e Resposta                                                                                                           | Controle de Referência                             |
+| :------ | :--------- | :---------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------- |
+| **R01** | P0         | Alterar valor aprovado invalida a aprovação anterior, exige nova aprovação e registra alerta e evento de auditoria.           | Política interna                                   |
+| **R02** | P0         | Bloquear autoaprovação, manter a compra pendente e persistir alerta e evento da tentativa antes da resposta HTTP `409`.       | `A.5.3` (Segregação de funções)                    |
+| **R03** | P1         | Identifica fornecedor crítico sem avaliação vigente e retorna achado consultivo; persistência de alertas ainda não integrada. | `A.5.19` (Segurança nas relações com fornecedores) |
+| **R04** | P1         | Analisa riscos na cadeia com DFS recursiva, tratamento de ciclos e caminho de evidência; retorna achados consultivos.         | `A.5.21` (Cadeia de fornecimento de TIC)           |
 
 - **Trilha de auditoria:** inspirada em `A.8.15` (registros de eventos).
 
@@ -82,8 +90,8 @@ Regras e efeitos permanecem nas features responsáveis. Não inferir que R03/R04
 - **Políticas:**
   - `R02`: bloqueio de autoprovação, persistência de alerta/auditoria e resposta HTTP `409` posterior.
   - `R01`: alteração de valor aprovado invalidando aprovação vigente e registrando alerta/auditoria.
-  - `R03`: casos candidatos de avaliação ausente/vencida após alinhamento dos critérios.
-  - `R04`: DFS com dependências e ciclos; condição de risco após alinhamento.
+  - `R03`: fornecedor crítico sem avaliação ou com avaliação vencida.
+  - `R04`: dependências com risco direto/indireto, caminho de evidência e ciclos.
 - **Fluxo regular:** operação válida concluída sem geração indevida de alertas.
 
 ---
