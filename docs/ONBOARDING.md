@@ -27,19 +27,19 @@ cd AuditTrace
 
 ## 2. Fluxo de trabalho no Git
 
-Para evitar conflitos entre os integrantes, siga este fluxo em todas as entregas:
+Para evitar conflitos entre os integrantes, siga este fluxo em todas as entregas (**Issue → Branch → Implementação → PR → Revisão e Merge**):
 
-1. **Atualize a `main` local antes de começar:**
+1. **Abrir (ou assumir) uma Issue no GitHub:**
+   Descreva claramente a tarefa ou bug, atribua a você mesmo (`Assignee`) e adicione uma label (`feat`, `fix`, `docs`) para evitar trabalho duplicado na equipe.
+2. **Atualize a `main` local e crie a branch (pode ser em português):**
    ```bash
    git checkout main
    git pull origin main
-   ```
-2. **Crie uma branch para a sua tarefa (pode ser em português):**
-   ```bash
    git checkout -b feat/central-alertas
    ```
-   Use prefixos padrão e nomes descritivos em português para facilitar o entendimento da equipe (ex.: `feat/compras`, `feat/fornecedores`, `feat/auditoria`, `feat/central-alertas`, `fix/fila-fifo`, `docs/atualizar-manual`).
-3. **Siga o padrão Conventional Commits (mensagens em português):**
+   Use prefixos padrão e nomes descritivos em português para facilitar o entendimento da equipe (ex.: `feat/compras`, `feat/fornecedores`, `feat/auditoria`, `feat/central-alertas`, `fix/fila-fifo`, `docs/atualizar-manual`). Se preferir, inclua o número da issue (ex.: `feat/12-fila-fifo`) ou crie a branch direto pela própria issue no GitHub.
+3. **Resolva a tarefa, teste e commite usando Conventional Commits (mensagens em português):**
+   Valide os testes (`console.assert`) antes de subir e faça commits pequenos e claros:
    - `feat:` nova funcionalidade (ex.: `feat: implementar fila FIFO de alertas`)
    - `fix:` correção de bug (ex.: `fix: impedir autoprovação na regra R02`)
    - `docs:` documentação (ex.: `docs: atualizar guia de onboarding`)
@@ -49,7 +49,9 @@ Para evitar conflitos entre os integrantes, siga este fluxo em todas as entregas
    ```bash
    git push -u origin feat/central-alertas
    ```
-5. **Solicite revisão** de **Huann Almeida (`@huannvictor`)** ou **Victória Maciel (`@victorialm-dev`)** antes de fazer o merge na `main`.
+   Na descrição da PR, resuma o que foi feito e vincule a issue usando `Closes #<número>` para fechá-la automaticamente quando o merge acontecer.
+5. **Revisão e aprovação (merge):**
+   Solicite revisão de **Huann Almeida (`@huannvictor`)** ou **Victória Maciel (`@victorialm-dev`)**. Se forem solicitados ajustes, basta commitar e fazer push na mesma branch; após a aprovação, a PR é mergeada na `main` e a branch pode ser apagada.
 
 ---
 
