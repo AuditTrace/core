@@ -1,4 +1,6 @@
 import {
+  ALERT_STATUSES,
+  REVIEW_DECISIONS,
   SEVERITY_LEVELS,
   classifyAlertSeverity,
   createAlertsService,
@@ -29,6 +31,12 @@ function createTestQueueStub() {
       items.push(value)
       return items.length
     },
+    dequeue() {
+      return items.length === 0 ? null : items.shift()
+    },
+    peek() {
+      return items.length === 0 ? null : items[0]
+    },
     toArray() {
       return [...items]
     },
@@ -37,7 +45,8 @@ function createTestQueueStub() {
 
 /**
  * Executa testes silenciosos com `console.assert` para gerenciamento,
- * classificação por severidade, indexação por `Map` e deduplicação por `Set`.
+ * classificação por severidade, indexação por `Map`, deduplicação por `Set`
+ * e fluxo de revisão de alertas.
  */
 async function runAlertsCoreTests() {
   // 1. Classificação por severidade
@@ -105,10 +114,26 @@ async function runAlertsCoreTests() {
   // 3. Criação, indexação por Map, deduplicação por Set e fila após persistência
   const repository = createInMemoryAlertRepository()
   const queueStub = createTestQueueStub()
+  const recordedAuditEvents = []
   const alertsService = createAlertsService({
     alertRepository: repository,
     alertQueue: queueStub,
+    auditWriter: {
+      async appendAuditEvent(eventInput) {
+        const event = {
+          id: `EVT-TEST-${recordedAuditEvents.length + 1}`,
+          ...eventInput,
+        }
+        recordedAuditEvents.push(event)
+        return event
+      },
+    },
   })
+
+  assert(
+    (await alertsService.peekNextAlert()) === null,
+    'peekNextAlert on empty queue must return null',
+  )
 
   const created = await alertsService.createAlert({
     id: 'ALT-100',
@@ -126,7 +151,7 @@ async function runAlertsCoreTests() {
     created.severity === SEVERITY_LEVELS.CRITICAL,
     'R02 alert must be classified as critical',
   )
-  assert(created.status === 'Open', 'New alert must start as Open')
+  assert(created.status === ALERT_STATUSES.OPEN, 'New alert must start as Open')
   assert(
     created.evidenceAvailable === true,
     'evidenceAvailable must be true when evidenceIds is non-empty',
@@ -237,6 +262,186 @@ async function runAlertsCoreTests() {
   assert(
     invalidFiltersRejected,
     'listAlerts with non-object filters must throw VALIDATION_ERROR',
+  )
+
+  // 8. peekNextAlert e fluxo de revisão (decisão, justificativa, status e fila FIFO)
+  const nextPending = await alertsService.peekNextAlert()
+  assert(
+    nextPending?.id === 'ALT-100',
+    'peekNextAlert must return the head of the FIFO queue without removing it',
+  )
+  assert(
+    queueStub.toArray().length === 2,
+    'peekNextAlert must not dequeue items',
+  )
+
+  let emptyJustificationRejected = false
+  try {
+    await alertsService.reviewAlert({
+      alertId: 'ALT-100',
+      actorId: 'USR-019',
+      decision: REVIEW_DECISIONS.REJECTED,
+      justification: '   ',
+    })
+  } catch (error) {
+    emptyJustificationRejected = error.code === 'VALIDATION_ERROR'
+  }
+  assert(
+    emptyJustificationRejected,
+    'reviewAlert with empty justification must throw VALIDATION_ERROR',
+  )
+
+  let notFoundReviewRejected = false
+  try {
+    await alertsService.reviewAlert({
+      alertId: 'ALT-999',
+      actorId: 'USR-019',
+      justification: 'Não existe',
+    })
+  } catch (error) {
+    notFoundReviewRejected = error.code === 'NOT_FOUND'
+  }
+  assert(
+    notFoundReviewRejected,
+    'reviewAlert on unknown ID must throw NOT_FOUND',
+  )
+
+  const reviewResult = await alertsService.reviewAlert({
+    alertId: 'ALT-100',
+    actorId: 'USR-019',
+    decision: REVIEW_DECISIONS.REJECTED,
+    justification: 'Tentativa bloqueada confirmada em trilha.',
+  })
+
+  assert(
+    reviewResult.alert.status === ALERT_STATUSES.REVIEWED,
+    'Reviewed alert status must become Reviewed',
+  )
+  assert(
+    reviewResult.alert.decision === REVIEW_DECISIONS.REJECTED,
+    'Reviewed alert must store normalized decision',
+  )
+  assert(
+    reviewResult.alert.decisionJustification ===
+      'Tentativa bloqueada confirmada em trilha.',
+    'Reviewed alert must store trimmed justification',
+  )
+  assert(
+    reviewResult.alert.reviewedBy === 'USR-019',
+    'Reviewed alert must store actorId',
+  )
+  assert(
+    reviewResult.auditEvent?.eventType === 'ALERT_REVIEWED',
+    'reviewAlert must emit audit event when auditWriter is provided',
+  )
+  assert(
+    recordedAuditEvents.length === 1,
+    'Audit writer must record 1 event for the review',
+  )
+  assert(
+    JSON.stringify(queueStub.toArray()) === JSON.stringify(['ALT-001']),
+    'Reviewing head alert must dequeue it after persistence',
+  )
+  assert(
+    (await alertsService.peekNextAlert())?.id === 'ALT-001',
+    'peekNextAlert must advance to ALT-001 after ALT-100 is reviewed',
+  )
+
+  let doubleReviewRejected = false
+  try {
+    await alertsService.reviewAlert({
+      alertId: 'ALT-100',
+      actorId: 'USR-020',
+      justification: 'Segunda tentativa',
+    })
+  } catch (error) {
+    doubleReviewRejected = error.code === 'CONFLICT'
+  }
+  assert(
+    doubleReviewRejected,
+    'Reviewing an already reviewed alert must throw CONFLICT',
+  )
+
+  // 9. Falha de persistência na revisão não altera a fila FIFO
+  const failingQueue = createTestQueueStub()
+  const failingService = createAlertsService({
+    alertRepository: {
+      save: repository.save,
+      findById: repository.findById,
+      findAll: repository.findAll,
+      async update() {
+        const err = new Error('Simulated DB error')
+        err.code = 'PERSISTENCE_ERROR'
+        throw err
+      },
+    },
+    alertQueue: failingQueue,
+  })
+  failingQueue.enqueue('ALT-001')
+
+  let persistenceFailurePropagated = false
+  try {
+    await failingService.reviewAlert({
+      alertId: 'ALT-001',
+      actorId: 'USR-019',
+      justification: 'Revisão que falha no banco',
+    })
+  } catch (error) {
+    persistenceFailurePropagated = error.code === 'PERSISTENCE_ERROR'
+  }
+  assert(
+    persistenceFailurePropagated,
+    'Persistence failure during reviewAlert must propagate',
+  )
+  assert(
+    JSON.stringify(failingQueue.toArray()) === JSON.stringify(['ALT-001']),
+    'Failed review persistence must not dequeue from FIFO',
+  )
+
+  // 10. Revisão fora da cabeça da fila e salto automático em peekNextAlert
+  const outOfOrderRepo = createInMemoryAlertRepository()
+  const outOfOrderQueue = createTestQueueStub()
+  const outOfOrderService = createAlertsService({
+    alertRepository: outOfOrderRepo,
+    alertQueue: outOfOrderQueue,
+  })
+
+  await outOfOrderService.createAlert({
+    id: 'ALT-001',
+    policyCode: 'R01',
+    subjectId: 'PO-1',
+    title: 'Primeiro na fila (ID explícito)',
+  })
+  const secondAuto = await outOfOrderService.createAlert({
+    policyCode: 'R03',
+    subjectId: 'SUP-2',
+    title: 'Segundo na fila (ID automático sem colisão)',
+  })
+  assert(
+    secondAuto.id === 'ALT-002',
+    'Auto-generated ID must skip already used ALT-001',
+  )
+
+  // Revisa o segundo alerta primeiro (fora da cabeça da fila)
+  await outOfOrderService.reviewAlert({
+    alertId: 'ALT-002',
+    actorId: 'USR-019',
+    justification: 'Revisão fora da cabeça confirmada.',
+  })
+  assert(
+    (await outOfOrderService.peekNextAlert())?.id === 'ALT-001',
+    'peekNextAlert must still return ALT-001 when ALT-002 was reviewed first',
+  )
+
+  // Agora revisa a cabeça (ALT-001); peekNextAlert deve pular ALT-002 já revisado
+  await outOfOrderService.reviewAlert({
+    alertId: 'ALT-001',
+    actorId: 'USR-019',
+    justification: 'Cabeça revisada em seguida.',
+  })
+  assert(
+    (await outOfOrderService.peekNextAlert()) === null,
+    'peekNextAlert must skip already reviewed items and return null',
   )
 }
 
