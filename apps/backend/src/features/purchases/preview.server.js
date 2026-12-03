@@ -1,20 +1,8 @@
 import { fileURLToPath } from 'node:url'
-import express from 'express'
 import { createServer } from 'vite'
-import {
-  createMemoryGovernanceMock,
-  createMemoryPurchaseStore,
-  createPurchaseService,
-  createPurchasesRouter,
-} from './index.js'
+import { createPurchasesDemoApp } from './demo.app.js'
 
-const app = express()
-const repository = createMemoryPurchaseStore()
-const governance = createMemoryGovernanceMock()
-const service = createPurchaseService({ repository, ...governance })
-
-app.use(express.json())
-app.use('/api/purchases', createPurchasesRouter(service))
+const app = createPurchasesDemoApp()
 
 const backend = app.listen(3001, '127.0.0.1')
 const frontend = await createServer({

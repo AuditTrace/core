@@ -1,16 +1,43 @@
 import { randomUUID } from 'node:crypto'
-
-function purchaseError(code, message, details) {
-  return Object.assign(new Error(message), { code, details })
-}
+import {
+  optionalDescription,
+  purchaseError,
+  requireAmountCents,
+  requireOpaqueId,
+} from './validation.js'
 
 export function createPurchaseService({
   repository,
   createAlert,
   appendAuditEvent,
   runInTransaction,
+  listAlerts,
+  listAuditEvents,
+  actorDirectory,
 }) {
+  async function getDemoActor(actorId) {
+    if (!actorDirectory) return null
+    const actor = await actorDirectory.getActor(actorId)
+    if (!actor) {
+      throw purchaseError(
+        'ACTOR_NOT_FOUND',
+        'Ator demonstrativo não encontrado.',
+      )
+    }
+    return actor
+  }
+
+  function requireCapability(actor, capability) {
+    if (actor && actor[capability] !== true) {
+      throw purchaseError(
+        'ACTOR_FORBIDDEN',
+        'O ator demonstrativo não possui permissão para esta operação.',
+      )
+    }
+  }
+
   async function getPurchase({ purchaseId }) {
+    requireOpaqueId(purchaseId, 'purchaseId')
     const purchase = await repository.get(purchaseId)
 
     if (!purchase) {
@@ -20,37 +47,31 @@ export function createPurchaseService({
     return purchase
   }
 
-  function validateAmount(amountCents) {
-    if (!Number.isSafeInteger(amountCents) || amountCents < 0) {
-      throw purchaseError(
-        'VALIDATION_ERROR',
-        'Informe um valor em centavos, inteiro e não negativo.',
-      )
-    }
-  }
-
   return {
-    async createPurchase({ requesterId, supplierId, amountCents }) {
-      if (
-        typeof requesterId !== 'string' ||
-        requesterId.trim() === '' ||
-        typeof supplierId !== 'string' ||
-        supplierId.trim() === ''
-      ) {
-        throw purchaseError(
-          'VALIDATION_ERROR',
-          'Informe o solicitante e o fornecedor.',
-        )
-      }
-
-      validateAmount(amountCents)
+    async createPurchase({
+      requesterId,
+      supplierId,
+      amountCents,
+      description,
+      businessJustification,
+    }) {
+      requireOpaqueId(requesterId, 'requesterId')
+      requireOpaqueId(supplierId, 'supplierId')
+      requireAmountCents(amountCents)
+      requireCapability(await getDemoActor(requesterId), 'canRequest')
 
       const purchase = {
         id: randomUUID(),
         requesterId,
         supplierId,
         amountCents,
+        description: optionalDescription(description, 'description'),
+        businessJustification: optionalDescription(
+          businessJustification,
+          'businessJustification',
+        ),
         status: 'pending_approval',
+        createdAt: new Date().toISOString(),
       }
 
       await repository.insert(purchase)
@@ -63,12 +84,47 @@ export function createPurchaseService({
       return repository.list()
     },
 
-    async changePurchaseAmount({ purchaseId, actorId, amountCents }) {
-      if (typeof actorId !== 'string' || actorId.trim() === '') {
-        throw purchaseError('VALIDATION_ERROR', 'Informe quem está alterando.')
+    async listDemoActors() {
+      if (!actorDirectory) {
+        throw purchaseError(
+          'DEMO_CONTEXT_UNAVAILABLE',
+          'Atores demonstrativos indisponíveis.',
+        )
       }
-      validateAmount(amountCents)
+      return actorDirectory.listActors()
+    },
+
+    async getPurchaseHistory({ purchaseId }) {
+      await getPurchase({ purchaseId })
+      return repository.listApprovals(purchaseId)
+    },
+
+    async getPurchaseTrace({ purchaseId }) {
+      await getPurchase({ purchaseId })
+      const [approvals, alerts, auditEvents] = await Promise.all([
+        repository.listApprovals(purchaseId),
+        listAlerts
+          ? listAlerts({ filters: { subjectId: purchaseId } })
+          : Promise.resolve(null),
+        listAuditEvents
+          ? listAuditEvents({ purchaseId })
+          : Promise.resolve(null),
+      ])
+      return { approvals, alerts, auditEvents }
+    },
+
+    async changePurchaseAmount({ purchaseId, actorId, amountCents }) {
+      requireOpaqueId(actorId, 'actorId')
+      requireAmountCents(amountCents)
       const currentPurchase = await getPurchase({ purchaseId })
+      const actor = await getDemoActor(actorId)
+      requireCapability(actor, 'canEdit')
+      if (actor && actorId !== currentPurchase.requesterId) {
+        throw purchaseError(
+          'ACTOR_FORBIDDEN',
+          'Apenas o solicitante pode alterar esta compra.',
+        )
+      }
 
       if (currentPurchase.amountCents === amountCents) {
         return { purchase: currentPurchase }
@@ -97,7 +153,7 @@ export function createPurchaseService({
           {
             policyCode: 'R01',
             subjectId: purchaseId,
-            subjectType: 'purchase',
+            subjectType: 'purchase_order',
             title: 'Aprovação invalidada após alteração de valor',
           },
           { transaction },
@@ -106,7 +162,7 @@ export function createPurchaseService({
           {
             eventType: 'purchase_approval_invalidated',
             actorId,
-            entityType: 'purchase',
+            entityType: 'purchase_order',
             entityId: purchaseId,
             relatedPolicyCode: 'R01',
           },
@@ -117,11 +173,10 @@ export function createPurchaseService({
     },
 
     async approvePurchase({ purchaseId, actorId }) {
-      if (typeof actorId !== 'string' || actorId.trim() === '') {
-        throw purchaseError('VALIDATION_ERROR', 'Informe quem está aprovando.')
-      }
+      requireOpaqueId(actorId, 'actorId')
 
       const purchase = await getPurchase({ purchaseId })
+      const actor = await getDemoActor(actorId)
 
       if (purchase.status !== 'pending_approval') {
         throw purchaseError(
@@ -130,13 +185,15 @@ export function createPurchaseService({
         )
       }
 
+      requireCapability(actor, 'canApprove')
+
       if (actorId === purchase.requesterId) {
         const details = await runInTransaction(async (transaction) => {
           const alert = await createAlert(
             {
               policyCode: 'R02',
               subjectId: purchaseId,
-              subjectType: 'purchase',
+              subjectType: 'purchase_order',
               title: 'Tentativa de autoaprovação',
             },
             { transaction },
@@ -146,7 +203,7 @@ export function createPurchaseService({
             {
               eventType: 'self_approval_blocked',
               actorId,
-              entityType: 'purchase',
+              entityType: 'purchase_order',
               entityId: purchaseId,
               relatedPolicyCode: 'R02',
             },
@@ -176,6 +233,41 @@ export function createPurchaseService({
       await repository.saveApproval(approvedPurchase, approval)
 
       return { purchase: approvedPurchase, approval }
+    },
+
+    // Provisional rejection flow: no alert is created without an agreed rule.
+    async rejectPurchase({ purchaseId, actorId, reason }) {
+      requireOpaqueId(actorId, 'actorId')
+      const purchase = await getPurchase({ purchaseId })
+      const actor = await getDemoActor(actorId)
+      requireCapability(actor, 'canApprove')
+      if (actor && actorId === purchase.requesterId) {
+        throw purchaseError(
+          'ACTOR_FORBIDDEN',
+          'Não é permitido rejeitar a própria solicitação.',
+        )
+      }
+      if (purchase.status !== 'pending_approval') {
+        throw purchaseError('CONFLICT', 'A compra não está pendente.')
+      }
+      const normalizedReason = optionalDescription(reason, 'reason')
+      return runInTransaction(async (transaction) => {
+        const rejected = await repository.reject(
+          { purchaseId },
+          { transaction },
+        )
+        const auditEvent = await appendAuditEvent(
+          {
+            eventType: 'purchase_rejected',
+            actorId,
+            entityType: 'purchase_order',
+            entityId: purchaseId,
+            details: normalizedReason,
+          },
+          { transaction },
+        )
+        return { purchase: rejected, decision: 'rejected', auditEvent }
+      })
     },
   }
 }

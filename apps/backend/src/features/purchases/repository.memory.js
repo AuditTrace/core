@@ -57,6 +57,30 @@ export function createMemoryPurchaseStore() {
       return approval ? { ...approval } : null
     },
 
+    async reject({ purchaseId }, { transaction } = {}) {
+      const current = purchases.get(purchaseId)
+      if (!current) throw storeError('NOT_FOUND', 'Compra não encontrada.')
+      if (current.status !== 'pending_approval') {
+        throw storeError('CONFLICT', 'A compra não está pendente.')
+      }
+      const purchase = { ...current, status: 'rejected' }
+      const prepare = () => {
+        if (purchases.get(purchaseId) !== current) {
+          throw storeError(
+            'CONFLICT',
+            'A compra foi alterada por outra operação.',
+          )
+        }
+      }
+      const commit = () => purchases.set(purchaseId, purchase)
+      if (transaction) transaction.stage({ prepare, commit })
+      else {
+        prepare()
+        commit()
+      }
+      return purchase
+    },
+
     async listApprovals(purchaseId) {
       return (approvalsByPurchaseId.get(purchaseId) ?? []).map((entry) => ({
         ...entry,
@@ -108,13 +132,15 @@ export function createMemoryPurchaseStore() {
         ? { ...validApproval, status: 'invalidated', invalidatedAt }
         : null
 
-      const commit = () => {
+      const prepare = () => {
         if (purchases.get(purchaseId) !== currentPurchase) {
           throw storeError(
             'CONFLICT',
             'A compra foi alterada por outra operação.',
           )
         }
+      }
+      const commit = () => {
         purchases.set(purchaseId, { ...purchase })
         if (validApproval) {
           const index = history.indexOf(validApproval)
@@ -123,8 +149,9 @@ export function createMemoryPurchaseStore() {
       }
 
       if (transaction) {
-        transaction.stage(commit)
+        transaction.stage({ prepare, commit })
       } else {
+        prepare()
         commit()
       }
       return { purchase, invalidatedApproval }

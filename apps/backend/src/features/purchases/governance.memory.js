@@ -12,9 +12,10 @@ export function createMemoryGovernanceMock() {
       const alert = {
         id: randomUUID(),
         ...input,
+        createdAt: new Date().toISOString(),
       }
       if (transaction) {
-        transaction.stage(() => alerts.push(alert))
+        transaction.stage({ commit: () => alerts.push(alert) })
       } else {
         alerts.push(alert)
       }
@@ -24,9 +25,10 @@ export function createMemoryGovernanceMock() {
       const auditEvent = {
         id: randomUUID(),
         ...input,
+        createdAt: new Date().toISOString(),
       }
       if (transaction) {
-        transaction.stage(() => auditEvents.push(auditEvent))
+        transaction.stage({ commit: () => auditEvents.push(auditEvent) })
       } else {
         auditEvents.push(auditEvent)
       }
@@ -37,10 +39,21 @@ export function createMemoryGovernanceMock() {
       const result = await callback({
         stage: (operation) => staged.push(operation),
       })
-      for (const operation of staged) {
-        operation()
-      }
+      for (const operation of staged) operation.prepare?.()
+      for (const operation of staged) operation.commit()
       return result
+    },
+    async listAlerts({ filters } = {}) {
+      return alerts.filter((alert) =>
+        Object.entries(filters ?? {}).every(
+          ([key, value]) => alert[key] === value,
+        ),
+      )
+    },
+    async listAuditEvents({ purchaseId } = {}) {
+      return auditEvents.filter(
+        (event) => !purchaseId || event.entityId === purchaseId,
+      )
     },
   }
 }

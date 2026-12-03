@@ -8,12 +8,31 @@ export function createPurchasesRouter(service) {
     response.json({ data: purchases })
   })
 
+  router.get('/demo-actors', async (_request, response) => {
+    response.json({ data: await service.listDemoActors() })
+  })
+
   router.get('/:purchaseId', async (request, response) => {
     const purchase = await service.getPurchase({
       purchaseId: request.params.purchaseId,
     })
 
     response.json({ data: purchase })
+  })
+
+  // Read-only purchase projections; external audit/alert readers may be absent.
+  router.get('/:purchaseId/history', async (request, response) => {
+    const approvals = await service.getPurchaseHistory({
+      purchaseId: request.params.purchaseId,
+    })
+    response.json({ data: approvals })
+  })
+
+  router.get('/:purchaseId/trace', async (request, response) => {
+    const trace = await service.getPurchaseTrace({
+      purchaseId: request.params.purchaseId,
+    })
+    response.json({ data: trace })
   })
 
   router.patch('/:purchaseId', async (request, response) => {
@@ -55,6 +74,24 @@ export function createPurchasesRouter(service) {
     return response.status(201).json({ data: result })
   })
 
+  router.post('/:purchaseId/rejection', async (request, response) => {
+    const input = request.body
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+      return response.status(400).json({
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Envie a decisão em JSON.',
+        },
+      })
+    }
+    const result = await service.rejectPurchase({
+      purchaseId: request.params.purchaseId,
+      actorId: input.actorId,
+      reason: input.reason,
+    })
+    return response.json({ data: result })
+  })
+
   router.post('/', async (request, response) => {
     const input = request.body
 
@@ -82,8 +119,20 @@ export function createPurchasesRouter(service) {
       })
     }
 
-    if (error.code === 'NOT_FOUND') {
+    if (error.code === 'NOT_FOUND' || error.code === 'ACTOR_NOT_FOUND') {
       return response.status(404).json({
+        error: { code: error.code, message: error.message },
+      })
+    }
+
+    if (error.code === 'ACTOR_FORBIDDEN') {
+      return response.status(403).json({
+        error: { code: error.code, message: error.message },
+      })
+    }
+
+    if (error.code === 'DEMO_CONTEXT_UNAVAILABLE') {
+      return response.status(503).json({
         error: { code: error.code, message: error.message },
       })
     }

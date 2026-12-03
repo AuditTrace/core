@@ -71,6 +71,42 @@ test('API executa R02 e R01, preserva histórico e exige reaprovação', async (
     const reapproved = (await reapprovedResponse.json()).data
     assert.equal(reapproved.approval.approvedAmountCents, 15000)
     assert.equal((await repository.listApprovals(created.id)).length, 2)
+
+    const historyResponse = await fetch(`${base}${path}/history`)
+    assert.equal(historyResponse.status, 200)
+    assert.equal((await historyResponse.json()).data.length, 2)
+
+    const traceResponse = await fetch(`${base}${path}/trace`)
+    assert.equal(traceResponse.status, 200)
+    const trace = (await traceResponse.json()).data
+    assert.equal(trace.approvals.length, 2)
+    assert.equal(trace.alerts.length, 2)
+    assert.equal(trace.auditEvents.length, 2)
+
+    const invalidActor = await send(`${path}/approvals`, 'POST', {
+      actorId: 'USR-021 ',
+    })
+    assert.equal(invalidActor.status, 400)
+    assert.equal((await invalidActor.json()).error.code, 'VALIDATION_ERROR')
+
+    const second = (
+      await (
+        await send('', 'POST', {
+          requesterId: 'USR-018',
+          supplierId: 'SUP-001',
+          amountCents: 200,
+        })
+      ).json()
+    ).data
+    const rejectedResponse = await send(`/${second.id}/rejection`, 'POST', {
+      actorId: 'USR-019',
+      reason: 'Compra desnecessária',
+    })
+    assert.equal(rejectedResponse.status, 200)
+    assert.equal(
+      (await rejectedResponse.json()).data.purchase.status,
+      'rejected',
+    )
   } finally {
     await new Promise((resolve) => server.close(resolve))
   }

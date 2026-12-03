@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { createMemoryPurchaseStore } from './repository.memory.js'
 import { createMemoryGovernanceMock } from './governance.memory.js'
 import { createPurchaseService } from './service.js'
+import { createDemoActorDirectory } from './actors.demo.js'
 
 const validInput = {
   requesterId: 'USR-018',
@@ -286,4 +287,240 @@ test('editar compra pendente não dispara R01', async () => {
   assert.equal(changed.invalidatedApproval, undefined)
   assert.deepEqual(governance.alerts, [])
   assert.deepEqual(governance.auditEvents, [])
+})
+
+test('R02 rejeita IDs com espaços sem normalização silenciosa', async () => {
+  const repository = createMemoryPurchaseStore()
+  const governance = createMemoryGovernanceMock()
+  const service = createPurchaseService({ repository, ...governance })
+  for (const requesterId of ['USR-018 ', ' USR-018', '', 18]) {
+    await assert.rejects(
+      service.createPurchase({ ...validInput, requesterId }),
+      { code: 'VALIDATION_ERROR' },
+    )
+  }
+  const purchase = await service.createPurchase(validInput)
+  for (const actorId of ['USR-018 ', ' USR-018', '', 18]) {
+    await assert.rejects(
+      service.approvePurchase({ purchaseId: purchase.id, actorId }),
+      { code: 'VALIDATION_ERROR' },
+    )
+  }
+  await assert.rejects(
+    service.approvePurchase({ purchaseId: purchase.id, actorId: 'USR-018' }),
+    { code: 'SELF_APPROVAL_FORBIDDEN' },
+  )
+  assert.equal((await repository.get(purchase.id)).status, 'pending_approval')
+  assert.equal(await repository.getValidApproval(purchase.id), null)
+  assert.equal(governance.alerts.length, 1)
+})
+
+test('limita centavos ao alcance positivo de numeric(12,2)', async () => {
+  const repository = createMemoryPurchaseStore()
+  const service = createPurchaseService({ repository })
+  for (const amountCents of [0, -1, 1.5, Infinity, 1_000_000_000_000]) {
+    await assert.rejects(
+      service.createPurchase({ ...validInput, amountCents }),
+      { code: 'VALIDATION_ERROR' },
+    )
+  }
+  const purchase = await service.createPurchase({
+    ...validInput,
+    amountCents: 999_999_999_999,
+  })
+  assert.equal(purchase.amountCents, 999_999_999_999)
+})
+
+test('preserva descrição e justificativa opcionais e expõe rastreabilidade real', async () => {
+  const repository = createMemoryPurchaseStore()
+  const governance = createMemoryGovernanceMock()
+  const service = createPurchaseService({ repository, ...governance })
+  const purchase = await service.createPurchase({
+    ...validInput,
+    description: 'Peças de reposição',
+    businessJustification: 'Reposição do estoque',
+  })
+  await assert.rejects(
+    service.approvePurchase({ purchaseId: purchase.id, actorId: 'USR-018' }),
+    { code: 'SELF_APPROVAL_FORBIDDEN' },
+  )
+  const trace = await service.getPurchaseTrace({ purchaseId: purchase.id })
+  assert.equal(trace.approvals.length, 0)
+  assert.equal(trace.alerts.length, 1)
+  assert.equal(trace.auditEvents.length, 1)
+  assert.equal(purchase.description, 'Peças de reposição')
+  assert.equal(purchase.businessJustification, 'Reposição do estoque')
+})
+
+test('falha na criação do alerta não produz efeito parcial em R01', async () => {
+  const repository = createMemoryPurchaseStore()
+  const governance = createMemoryGovernanceMock()
+  const service = createPurchaseService({
+    repository,
+    ...governance,
+    createAlert: async () => {
+      throw Object.assign(new Error('Falha simulada'), {
+        code: 'PERSISTENCE_ERROR',
+      })
+    },
+  })
+  const purchase = await service.createPurchase(validInput)
+  await service.approvePurchase({ purchaseId: purchase.id, actorId: 'USR-019' })
+  await assert.rejects(
+    service.changePurchaseAmount({
+      purchaseId: purchase.id,
+      actorId: 'USR-020',
+      amountCents: 15000,
+    }),
+    { code: 'PERSISTENCE_ERROR' },
+  )
+  assert.equal((await repository.get(purchase.id)).amountCents, 12500)
+  assert.equal((await repository.getValidApproval(purchase.id)).status, 'valid')
+  assert.deepEqual(governance.auditEvents, [])
+})
+
+test('rejeição demonstrativa preserva histórico e registra decisão sem alerta', async () => {
+  const repository = createMemoryPurchaseStore()
+  const governance = createMemoryGovernanceMock()
+  const service = createPurchaseService({ repository, ...governance })
+  const purchase = await service.createPurchase(validInput)
+  const result = await service.rejectPurchase({
+    purchaseId: purchase.id,
+    actorId: 'USR-019',
+    reason: 'Sem justificativa suficiente',
+  })
+  assert.equal(result.purchase.status, 'rejected')
+  assert.equal(result.auditEvent.actorId, 'USR-019')
+  assert.equal(result.auditEvent.details, 'Sem justificativa suficiente')
+  assert.equal(governance.alerts.length, 0)
+  assert.deepEqual(await repository.listApprovals(purchase.id), [])
+  await assert.rejects(
+    service.approvePurchase({ purchaseId: purchase.id, actorId: 'USR-019' }),
+    { code: 'CONFLICT' },
+  )
+})
+
+test('falha de auditoria não deixa rejeição parcial no mock', async () => {
+  const repository = createMemoryPurchaseStore()
+  const governance = createMemoryGovernanceMock()
+  const service = createPurchaseService({
+    repository,
+    ...governance,
+    appendAuditEvent: async () => {
+      throw Object.assign(new Error('Falha simulada'), {
+        code: 'PERSISTENCE_ERROR',
+      })
+    },
+  })
+  const purchase = await service.createPurchase(validInput)
+  await assert.rejects(
+    service.rejectPurchase({ purchaseId: purchase.id, actorId: 'USR-019' }),
+    { code: 'PERSISTENCE_ERROR' },
+  )
+  assert.equal((await repository.get(purchase.id)).status, 'pending_approval')
+})
+
+test('alternância demonstrativa preserva compras e aplica permissões no backend', async () => {
+  const repository = createMemoryPurchaseStore()
+  const governance = createMemoryGovernanceMock()
+  const service = createPurchaseService({
+    repository,
+    actorDirectory: createDemoActorDirectory(),
+    ...governance,
+  })
+  const actors = await service.listDemoActors()
+  assert.deepEqual(
+    actors.map((actor) => actor.id),
+    ['USR-001', 'USR-002', 'USR-003', 'USR-004'],
+  )
+  const purchase = await service.createPurchase({
+    requesterId: 'USR-002',
+    supplierId: 'SUP-001',
+    amountCents: 450000,
+  })
+  await assert.rejects(
+    service.approvePurchase({ purchaseId: purchase.id, actorId: 'USR-002' }),
+    { code: 'ACTOR_FORBIDDEN' },
+  )
+  await assert.rejects(
+    service.approvePurchase({ purchaseId: purchase.id, actorId: 'USR-001' }),
+    { code: 'ACTOR_FORBIDDEN' },
+  )
+  assert.equal(governance.alerts.length, 0)
+  const first = await service.approvePurchase({
+    purchaseId: purchase.id,
+    actorId: 'USR-003',
+  })
+  assert.equal(first.purchase.status, 'approved')
+  const changed = await service.changePurchaseAmount({
+    purchaseId: purchase.id,
+    actorId: 'USR-002',
+    amountCents: 520000,
+  })
+  assert.equal(changed.invalidatedApproval.status, 'invalidated')
+  await assert.rejects(
+    service.changePurchaseAmount({
+      purchaseId: purchase.id,
+      actorId: 'USR-001',
+      amountCents: 530000,
+    }),
+    { code: 'ACTOR_FORBIDDEN' },
+  )
+  const second = await service.approvePurchase({
+    purchaseId: purchase.id,
+    actorId: 'USR-003',
+  })
+  assert.equal(second.approval.approvedAmountCents, 520000)
+  const history = await service.getPurchaseHistory({ purchaseId: purchase.id })
+  assert.deepEqual(
+    history.map((item) => item.status),
+    ['invalidated', 'valid'],
+  )
+  const auditorTrace = await service.getPurchaseTrace({
+    purchaseId: purchase.id,
+  })
+  assert.equal(auditorTrace.alerts.length, 1)
+  assert.equal(auditorTrace.auditEvents.length, 1)
+  assert.equal((await service.listPurchases()).length, 1)
+  console.assert(history.length === 2, 'Histórico preservado após alternância')
+  assert.equal(history.length, 2)
+})
+
+test('ator com dupla capacidade ativa R02; ator desconhecido é recusado', async () => {
+  const repository = createMemoryPurchaseStore()
+  const governance = createMemoryGovernanceMock()
+  const service = createPurchaseService({
+    repository,
+    actorDirectory: createDemoActorDirectory(),
+    ...governance,
+  })
+  await assert.rejects(
+    service.createPurchase({
+      requesterId: 'USR-001',
+      supplierId: 'SUP-001',
+      amountCents: 100,
+    }),
+    { code: 'ACTOR_FORBIDDEN' },
+  )
+  await assert.rejects(
+    service.createPurchase({
+      requesterId: 'USR-999',
+      supplierId: 'SUP-001',
+      amountCents: 100,
+    }),
+    { code: 'ACTOR_NOT_FOUND' },
+  )
+  const purchase = await service.createPurchase({
+    requesterId: 'USR-004',
+    supplierId: 'SUP-001',
+    amountCents: 100,
+  })
+  await assert.rejects(
+    service.approvePurchase({ purchaseId: purchase.id, actorId: 'USR-004' }),
+    { code: 'SELF_APPROVAL_FORBIDDEN' },
+  )
+  assert.equal((await repository.get(purchase.id)).status, 'pending_approval')
+  assert.equal(await repository.getValidApproval(purchase.id), null)
+  assert.equal(governance.alerts.length, 1)
+  assert.equal(governance.auditEvents.length, 1)
 })
