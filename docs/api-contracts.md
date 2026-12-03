@@ -1,6 +1,6 @@
 # Contratos da API e dos módulos
 
-**Status:** proposta conciliada para aprovação; endpoints descritos aqui ainda não estão implementados, exceto `GET /api/health`. A interface é em português; API e código são em inglês. O modelo PostgreSQL alvo também usa inglês em `snake_case`; até a responsável pelo banco ajustar o schema, repositories isolam os nomes portugueses atualmente existentes na PR #2.
+**Status:** os envelopes e a infraestrutura HTTP compartilhada estão implementados; endpoints de domínio descritos aqui continuam propostos e ainda não estão implementados. `GET /api/health` é o endpoint operacional existente. A interface é em português; API e código são em inglês. O modelo PostgreSQL alvo também usa inglês em `snake_case`; até a responsável pelo banco ajustar o schema, repositories isolam os nomes portugueses atualmente existentes na PR #2.
 
 ## Princípios do contrato
 
@@ -53,13 +53,26 @@ Listas usam `data: []`. Erro:
 {
   "error": {
     "code": "VALIDATION_ERROR",
-    "message": "The request is invalid.",
-    "details": []
+    "message": "The request is invalid."
   }
 }
 ```
 
-`details` pode indicar campos inválidos sem dados sensíveis. Códigos e formato estáveis; mensagens exibidas podem ser localizadas pela interface. Paginação ainda não faz parte do contrato inicial.
+`details` é opcional e só deve conter informação segura para o cliente. Códigos e formato são estáveis; mensagens exibidas podem ser localizadas pela interface. Paginação ainda não faz parte do contrato inicial.
+
+### Infraestrutura compartilhada implementada
+
+- `GET /api/health` responde `200` com `{ "data": { "status": "ok", "message": "AuditTrace API is operational" } }`. Não há consumidores frontend deste endpoint no momento.
+- Rotas inexistentes respondem `404` com `NOT_FOUND`; corpo JSON inválido responde `400` com `INVALID_JSON`. Falhas inesperadas respondem `500` com `INTERNAL_ERROR`, sem stack, SQL, credenciais ou detalhes do banco.
+- `apiClient` em `apps/frontend/src/shared/api/apiClient.js` oferece `get`, `post`, `patch`, `put`, `delete` e `request`. Retorna o conteúdo de `data`; erros lançam `ApiError` com `code`, `status` e `details` opcionais. `204` e sucesso sem corpo retornam `null`.
+- Exemplo: `const purchases = await apiClient.get('/purchases', { query: { status: 'pending' }, signal })`. Escritas aceitam o objeto JSON como segundo argumento, por exemplo `await apiClient.post('/purchases', input)`.
+- `VITE_API_BASE_URL` pode apontar para a origem/base pública da API em outra implantação. Seu padrão é `/api`, usando o proxy do Vite no desenvolvimento. Não coloque segredos nessa variável.
+- O cliente Supabase é server-only e obtido por `getSupabaseClient()` de `apps/backend/src/config/supabase.js`; repositories futuros podem importar essa função e usar a instância. Sem configuração válida, ela lança `SUPABASE_UNAVAILABLE` para ser convertida pelo middleware em `503`. Não há fallback para mock.
+- Controllers podem lançar `createApiError(code, publicMessage, { status?, details? })` de `apps/backend/src/shared/http/apiResponses.js`. Os códigos conhecidos usam os status deste contrato por padrão; `status` pode substituir o padrão. Códigos desconhecidos tornam-se `INTERNAL_ERROR`/`500`. `publicMessage` e `details` devem conter somente dados seguros para resposta; não repasse mensagens ou objetos brutos de persistência.
+- Configure `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` em `apps/backend/.env` local. A configuração ausente não impede a inicialização do servidor. Nunca prefixe uma credencial com `VITE_`.
+- `npm run test:infra` executa testes automatizados de infraestrutura com o runner nativo do Node. Eles não conectam a serviços externos.
+
+Essa infraestrutura não implementa repositories, consultas ao schema, autenticação, operações de domínio, dashboard nem os módulos ainda em desenvolvimento. Os contratos de módulo e os detalhes de campos/estados continuam sujeitos às pendências deste documento e de `module-contracts.md`.
 
 ## Endpoints propostos
 

@@ -7,7 +7,9 @@ Este guia complementa [AGENTS.md](AGENTS.md) e [ONBOARDING.md](docs/ONBOARDING.m
 1. Instale Node.js **24.19.0** e uma versão de npm aceita por `engines` no `package.json` (npm **11 ou superior**). `.nvmrc` fixa a referência do Node.
 2. Clone o repositório privado e entre na pasta AuditTrace.
 3. Execute `npm install` na raiz. O npm Workspaces centraliza dependências e `package-lock.json`.
-4. Se a tarefa necessitar variáveis locais, copie o `.env.example` aplicável para um `.env` ignorado pelo Git. Não adicione credenciais reais ao repositório.
+4. Para conectar repositories locais ao Supabase, copie `apps/backend/.env.example` para `apps/backend/.env` e preencha `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY`. `PORT` é opcional (padrão `3000`). O servidor inicia mesmo sem configuração Supabase; operações que precisem do cliente falham com `503 SUPABASE_UNAVAILABLE`. Não adicione credenciais reais ao repositório, frontend, logs ou respostas.
+
+O backend usa o carregador nativo `--env-file-if-exists` do Node 24 nos scripts de desenvolvimento e produção. O arquivo local é opcional; não é necessário instalar `dotenv`.
 
 O banco Supabase ainda está sendo ajustado. Trabalhe com interfaces/mocks quando a dependência real não estiver pronta; não conecte ao ambiente remoto sem autorização específica da equipe. A existência de `develop` não cria nem pressupõe um projeto Supabase separado.
 
@@ -37,6 +39,16 @@ npm run start:backend
 ```
 
 `npm run dev` é um atalho para `npm run dev:frontend`; não inicia o backend. Execute `dev:frontend` e `dev:backend` em terminais separados. Este é o conjunto de scripts da raiz; para o quick start, consulte também [README.md](README.md#como-clonar-e-instanciar-o-projeto).
+
+O frontend usa `fetch` por `apps/frontend/src/shared/api/apiClient.js`, com `/api` como base e proxy Vite em desenvolvimento. Para outra implantação, `VITE_API_BASE_URL` pode indicar a origem/base pública do backend; nunca use essa variável para credenciais. O cliente devolve `data` e lança `ApiError` para erros padronizados. Consulte [api-contracts.md](docs/api-contracts.md#infraestrutura-compartilhada-implementada) para exemplos e códigos.
+
+Os testes automatizados da infraestrutura rodam separadamente dos testes acadêmicos:
+
+```sh
+npm run test:infra
+```
+
+Eles usam o runner nativo `node:test`, endpoints em loopback e respostas HTTP simuladas; não precisam de credenciais nem de acesso Supabase. Falhas de teste retornam código de saída diferente de zero. Os testes das estruturas e algoritmos acadêmicos continuam sob responsabilidade dos módulos.
 
 `npm run build` compila o frontend; o backend JavaScript não possui etapa de build configurada atualmente.
 
