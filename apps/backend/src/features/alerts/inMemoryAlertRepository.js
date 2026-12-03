@@ -43,6 +43,7 @@ function matchesFilters(alert, filters = {}) {
  *
  * Complexidade Big O (considerando k = quantidade de evidências por alerta):
  * - save:     O(1 + k) médio em tempo e espaço (devido à cópia de `evidenceIds`)
+ * - update:   O(1 + k) médio em tempo e espaço (devido à cópia de `evidenceIds`)
  * - findById: O(1 + k) médio em tempo e espaço (devido à cópia de `evidenceIds`)
  * - has:      O(1) médio em tempo e espaço (não realiza cópia)
  * - findAll:  O(n + E) em tempo e espaço, onde n = total de alertas e E = total de evidências copiadas

@@ -150,16 +150,27 @@ export function createAlertsService({
     )
   }
 
+  if (
+    auditWriter !== undefined &&
+    auditWriter !== null &&
+    typeof auditWriter.appendAuditEvent !== 'function'
+  ) {
+    throw createDomainError(
+      'VALIDATION_ERROR',
+      'auditWriter dependency must implement appendAuditEvent when provided',
+    )
+  }
+
   let sequence = 0
 
-  function nextAlertId() {
+  async function nextAlertId() {
     let candidate
     do {
       sequence += 1
       candidate = `ALT-${String(sequence).padStart(3, '0')}`
     } while (
       typeof alertRepository.has === 'function' &&
-      alertRepository.has(candidate)
+      (await alertRepository.has(candidate))
     )
     return candidate
   }
@@ -168,16 +179,13 @@ export function createAlertsService({
    * Avança a cabeça da fila FIFO caso contenha alertas já revisados
    * (suporta revisão fora da cabeça sem perder a ordem dos pendentes).
    *
+   * Complexidade Big O: O(m * (1 + k)) no pior caso de uma chamada ao saltar m
+   * alertas já revisados na frente da fila (com k evidências por alerta);
+   * O(1) amortizado na fila ao longo das operações.
+   *
    * @returns {Promise<object | null>}
    */
   async function peekNextAlert() {
-    if (typeof alertQueue.peek !== 'function') {
-      throw createDomainError(
-        'VALIDATION_ERROR',
-        'alertQueue dependency must implement peek',
-      )
-    }
-
     while (true) {
       const nextId = alertQueue.peek()
       if (!nextId) {
@@ -189,9 +197,6 @@ export function createAlertsService({
         return alert
       }
 
-      if (typeof alertQueue.dequeue !== 'function') {
-        return null
-      }
       alertQueue.dequeue()
     }
   }
@@ -237,7 +242,7 @@ export function createAlertsService({
     const description = parseOptionalString(input.description, 'description')
     const evidenceIds = normalizeEvidenceIds(input.evidenceIds)
     const severity = classifyAlertSeverity(policyCode, input.severity)
-    const id = explicitId ?? nextAlertId()
+    const id = explicitId ?? (await nextAlertId())
 
     const alert = {
       id,
@@ -267,9 +272,15 @@ export function createAlertsService({
   }
 
   /**
-   * Registra a revisão de um alerta, valida justificativa não vazia e decisão,
-   * persiste a atualização, solicita evento de auditoria e atualiza a fila FIFO
-   * somente após confirmação da gravação.
+   * Registra a revisão de um alerta, valida decisão e justificativa não vazia
+   * (obrigatoriedade provisória sujeita a alinhamento com a equipe), persiste a
+   * atualização, solicita evento de auditoria e atualiza a fila FIFO somente após
+   * confirmação das gravações.
+   *
+   * Nota transacional: enquanto a estratégia transacional compartilhada não for
+   * definida, uma falha em `auditWriter.appendAuditEvent` após `alertRepository.update`
+   * propaga o erro sem desenfileirar da FIFO, deixando o tratamento de compensação
+   * ou rollback para a camada transacional futura.
    *
    * @param {{
    *   alertId: string,
@@ -279,7 +290,13 @@ export function createAlertsService({
    * }} params
    * @returns {Promise<{ alert: object, auditEvent: object | null }>}
    */
-  async function reviewAlert({ alertId, actorId, decision, justification }) {
+  async function reviewAlert(params) {
+    if (!params || typeof params !== 'object') {
+      throw createDomainError('VALIDATION_ERROR', 'Review params are required')
+    }
+
+    const { alertId, actorId, decision, justification } = params
+
     if (typeof alertId !== 'string' || alertId.trim().length === 0) {
       throw createDomainError('VALIDATION_ERROR', 'alertId is required')
     }
