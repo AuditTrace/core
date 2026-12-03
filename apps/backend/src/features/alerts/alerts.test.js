@@ -331,6 +331,11 @@ async function runAlertsCoreTests() {
     'Reviewed alert must store actorId',
   )
   assert(
+    typeof reviewResult.alert.reviewedAt === 'string' &&
+      !Number.isNaN(Date.parse(reviewResult.alert.reviewedAt)),
+    'Reviewed alert must store valid ISO reviewedAt timestamp',
+  )
+  assert(
     reviewResult.auditEvent?.eventType === 'ALERT_REVIEWED',
     'reviewAlert must emit audit event when auditWriter is provided',
   )
@@ -442,6 +447,111 @@ async function runAlertsCoreTests() {
   assert(
     (await outOfOrderService.peekNextAlert()) === null,
     'peekNextAlert must skip already reviewed items and return null',
+  )
+
+  // 11. Casos extras: decision inválida, decision omitida, params inválidos e falha no auditWriter
+  let invalidDecisionRejected = false
+  try {
+    await outOfOrderService.reviewAlert({
+      alertId: 'ALT-001',
+      actorId: 'USR-019',
+      decision: 'invalid_decision',
+      justification: 'Teste de decisão inválida.',
+    })
+  } catch (error) {
+    invalidDecisionRejected = error.code === 'VALIDATION_ERROR'
+  }
+  assert(
+    invalidDecisionRejected,
+    'reviewAlert with invalid decision must throw VALIDATION_ERROR',
+  )
+
+  let invalidParamsRejected = false
+  try {
+    await outOfOrderService.reviewAlert(null)
+  } catch (error) {
+    invalidParamsRejected = error.code === 'VALIDATION_ERROR'
+  }
+  assert(
+    invalidParamsRejected,
+    'reviewAlert with null params must throw VALIDATION_ERROR',
+  )
+
+  let invalidAuditWriterRejected = false
+  try {
+    createAlertsService({
+      alertRepository: createInMemoryAlertRepository(),
+      alertQueue: createTestQueueStub(),
+      auditWriter: {},
+    })
+  } catch (error) {
+    invalidAuditWriterRejected = error.code === 'VALIDATION_ERROR'
+  }
+  assert(
+    invalidAuditWriterRejected,
+    'createAlertsService with invalid auditWriter must throw VALIDATION_ERROR',
+  )
+
+  const defaultDecisionRepo = createInMemoryAlertRepository()
+  const defaultDecisionQueue = createTestQueueStub()
+  const defaultDecisionService = createAlertsService({
+    alertRepository: defaultDecisionRepo,
+    alertQueue: defaultDecisionQueue,
+  })
+  await defaultDecisionService.createAlert({
+    id: 'ALT-200',
+    policyCode: 'R01',
+    subjectId: 'PO-200',
+    title: 'Teste de decisão padrão',
+  })
+  const defaultReview = await defaultDecisionService.reviewAlert({
+    alertId: 'ALT-200',
+    actorId: 'USR-019',
+    justification: 'Decisão omitida deve usar acknowledged.',
+  })
+  assert(
+    defaultReview.alert.decision === REVIEW_DECISIONS.ACKNOWLEDGED,
+    'Omitted decision must default to acknowledged',
+  )
+
+  // Falha em auditWriter.appendAuditEvent não deve desenfileirar da FIFO
+  const auditFailRepo = createInMemoryAlertRepository()
+  const auditFailQueue = createTestQueueStub()
+  const auditFailService = createAlertsService({
+    alertRepository: auditFailRepo,
+    alertQueue: auditFailQueue,
+    auditWriter: {
+      async appendAuditEvent() {
+        const err = new Error('Simulated audit persistence error')
+        err.code = 'PERSISTENCE_ERROR'
+        throw err
+      },
+    },
+  })
+  await auditFailService.createAlert({
+    id: 'ALT-300',
+    policyCode: 'R02',
+    subjectId: 'PO-300',
+    title: 'Teste de falha no auditWriter',
+  })
+
+  let auditFailurePropagated = false
+  try {
+    await auditFailService.reviewAlert({
+      alertId: 'ALT-300',
+      actorId: 'USR-019',
+      justification: 'Tentativa com falha na auditoria.',
+    })
+  } catch (error) {
+    auditFailurePropagated = error.code === 'PERSISTENCE_ERROR'
+  }
+  assert(
+    auditFailurePropagated,
+    'Failure in auditWriter.appendAuditEvent must propagate',
+  )
+  assert(
+    JSON.stringify(auditFailQueue.toArray()) === JSON.stringify(['ALT-300']),
+    'Failure in auditWriter.appendAuditEvent must not dequeue from FIFO',
   )
 }
 
