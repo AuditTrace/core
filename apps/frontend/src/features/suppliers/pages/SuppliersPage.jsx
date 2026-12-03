@@ -8,7 +8,6 @@ import {
   LoaderCircle,
   Plus,
   RefreshCw,
-  Search,
   ShieldAlert,
   ShieldCheck,
   Trash2,
@@ -95,12 +94,13 @@ function SuppliersPage() {
   const activeTab = tabs.some((tab) => tab.id === requestedTab)
     ? requestedTab
     : 'list'
+  const searchFromUrl = searchParams.get('busca') ?? ''
+  const search = searchFromUrl
   const [suppliers, setSuppliers] = useState([])
   const [isLoading, setIsLoading] = useState(true)
   const [pendingAction, setPendingAction] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
-  const [search, setSearch] = useState('')
   const [supplierForm, setSupplierForm] = useState(null)
   const [assessmentSupplier, setAssessmentSupplier] = useState(null)
   const [dependencyRootId, setDependencyRootId] = useState('')
@@ -276,7 +276,9 @@ function SuppliersPage() {
 
   function changeTab(tab) {
     if (tab === 'dependencies') setIsAnalysisLoading(true)
-    setSearchParams({ aba: tab })
+    const next = new URLSearchParams(searchParams)
+    next.set('aba', tab)
+    setSearchParams(next)
     setErrorMessage('')
     setSuccessMessage('')
   }
@@ -404,20 +406,7 @@ function SuppliersPage() {
         <>
           {activeTab === 'list' && (
             <section aria-label="Lista de fornecedores" className="space-y-4">
-              <div className="flex flex-col gap-3 sm:flex-row">
-                <label className="relative flex-1">
-                  <Search
-                    aria-hidden="true"
-                    className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                  />
-                  <span className="sr-only">Buscar fornecedor</span>
-                  <input
-                    className="h-10 w-full rounded-md border bg-card pl-9 pr-3 text-sm"
-                    onChange={(event) => setSearch(event.target.value)}
-                    placeholder="Buscar por nome, categoria ou país"
-                    value={search}
-                  />
-                </label>
+              <div className="flex justify-end">
                 <Button
                   disabled={isLoading}
                   onClick={loadSuppliers}
