@@ -22,5 +22,22 @@ test('lista as compras na ordem em que foram inseridas', async () => {
   await repository.insert({ id: 'PO-002', amountCents: 20000 })
 
   const purchases = await repository.list()
-  assert.deepEqual(purchases.map((purchase) => purchase.id), ['PO-001', 'PO-002'])
+  assert.deepEqual(
+    purchases.map((purchase) => purchase.id),
+    ['PO-001', 'PO-002'],
+  )
+})
+
+test('recusa um ID duplicado e preserva a primeira compra', async () => {
+  const repository = createMemoryPurchaseStore()
+
+  await repository.insert({ id: 'PO-001', amountCents: 12500 })
+
+  await assert.rejects(
+    repository.insert({ id: 'PO-001', amountCents: 20000 }),
+    { code: 'CONFLICT' },
+  )
+
+  const purchase = await repository.get('PO-001')
+  assert.equal(purchase.amountCents, 12500)
 })
