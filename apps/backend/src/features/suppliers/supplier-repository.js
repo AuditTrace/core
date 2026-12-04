@@ -1,3 +1,5 @@
+import { createApiError } from '../../shared/http/apiResponses.js'
+
 const seedSuppliers = [
   {
     id: 'SUP-001',
@@ -111,7 +113,10 @@ function createSupplierRepository(initialSuppliers = seedSuppliers) {
     return supplier ? clone(supplier) : null
   }
 
-  function saveSupplier(supplier) {
+  function saveSupplier(supplier, { createOnly = false } = {}) {
+    if (createOnly && suppliers.has(supplier.id)) {
+      throw createApiError('CONFLICT', 'Supplier ID already exists.')
+    }
     suppliers.set(supplier.id, clone(supplier))
     return clone(supplier)
   }

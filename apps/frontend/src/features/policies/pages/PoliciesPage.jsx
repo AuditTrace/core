@@ -5,7 +5,8 @@ import {
   FileCheck2,
   LoaderCircle,
 } from 'lucide-react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
+import { apiClient } from '@/shared/api/apiClient'
 import { Button } from '@/shared/components/ui/button'
 import { Card, CardContent } from '@/shared/components/ui/card'
 
@@ -64,20 +65,14 @@ function PoliciesPage() {
 
   useEffect(() => {
     const controller = new AbortController()
-    fetch('/api/policies', { signal: controller.signal })
-      .then(async (response) => {
-        const payload = await response.json()
-        if (!response.ok) {
-          throw new Error('Não foi possível carregar as políticas.')
-        }
-        return payload.data
-      })
+    apiClient
+      .get('/policies', { signal: controller.signal })
       .then((data) => {
         setPolicies(data)
         setErrorMessage('')
       })
       .catch((error) => {
-        if (error.name !== 'AbortError') {
+        if (error.code !== 'REQUEST_ABORTED') {
           setErrorMessage(
             'Não foi possível carregar as políticas. Verifique se a API está disponível.',
           )
@@ -182,10 +177,10 @@ function PoliciesPage() {
                       </span>
                       {(policy.code === 'R03' || policy.code === 'R04') && (
                         <Button asChild size="sm" variant="outline">
-                          <a href="/fornecedores?aba=dependencies">
+                          <Link to="/fornecedores?aba=dependencies">
                             Ver fornecedores
                             <ExternalLink aria-hidden="true" />
-                          </a>
+                          </Link>
                         </Button>
                       )}
                     </div>

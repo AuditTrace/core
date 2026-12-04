@@ -1,69 +1,61 @@
-async function request(path, options = {}) {
-  let response
-  try {
-    response = await fetch(`/api${path}`, {
-      headers: { 'Content-Type': 'application/json' },
-      ...options,
-    })
-  } catch (error) {
-    if (error.name === 'AbortError') throw error
-    throw new Error(
-      'API indisponível. Verifique a conexão e tente novamente.',
-      { cause: error },
-    )
-  }
-  const payload = await response.json()
+import { ApiError, apiClient } from '@/shared/api/apiClient'
 
-  if (!response.ok) {
+async function request(operation) {
+  try {
+    return await operation()
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.code === 'REQUEST_ABORTED') {
+      throw error
+    }
     const messages = {
       CONFLICT: 'A operação conflita com os vínculos existentes.',
       INTERNAL_ERROR: 'Ocorreu um erro ao processar a solicitação.',
+      NETWORK_ERROR: 'API indisponível. Verifique a conexão e tente novamente.',
       NOT_FOUND: 'Fornecedor ou relação não encontrado.',
+      UNEXPECTED_RESPONSE: 'A API retornou uma resposta inesperada.',
       VALIDATION_ERROR: 'Confira os dados informados e tente novamente.',
     }
-    const error = new Error(
-      messages[payload.error?.code] ?? 'Não foi possível concluir a operação.',
-    )
-    error.code = payload.error?.code
-    error.status = response.status
-    throw error
+    throw new ApiError({
+      code: error.code,
+      message: messages[error.code] ?? 'Não foi possível concluir a operação.',
+      status: error.status,
+      details: error.details,
+    })
   }
-
-  return payload.data
 }
 
 const supplierApi = {
   addDependency: (supplierId, relatedSupplierId) =>
-    request(`/suppliers/${supplierId}/dependencies`, {
-      method: 'POST',
-      body: JSON.stringify({ relatedSupplierId }),
-    }),
+    request(() =>
+      apiClient.post(`/suppliers/${supplierId}/dependencies`, {
+        relatedSupplierId,
+      }),
+    ),
   analyzeDependencies: (supplierId) =>
-    request(`/suppliers/${supplierId}/dependency-analysis`),
-  create: (supplier) =>
-    request('/suppliers', {
-      method: 'POST',
-      body: JSON.stringify(supplier),
-    }),
+    request(() =>
+      apiClient.get(`/suppliers/${supplierId}/dependency-analysis`),
+    ),
+  create: (supplier) => request(() => apiClient.post('/suppliers', supplier)),
   delete: (supplierId) =>
-    request(`/suppliers/${supplierId}`, { method: 'DELETE' }),
-  list: () => request('/suppliers'),
+    request(() => apiClient.delete(`/suppliers/${supplierId}`)),
+  list: () => request(() => apiClient.get('/suppliers')),
   recordAssessment: (supplierId, assessment) =>
-    request(`/suppliers/${supplierId}/security-assessments`, {
-      method: 'POST',
-      body: JSON.stringify(assessment),
-    }),
+    request(() =>
+      apiClient.post(
+        `/suppliers/${supplierId}/security-assessments`,
+        assessment,
+      ),
+    ),
   removeDependency: (supplierId, relatedSupplierId) =>
-    request(`/suppliers/${supplierId}/dependencies/${relatedSupplierId}`, {
-      method: 'DELETE',
-    }),
+    request(() =>
+      apiClient.delete(
+        `/suppliers/${supplierId}/dependencies/${relatedSupplierId}`,
+      ),
+    ),
   riskChecks: (supplierId) =>
-    request(`/suppliers/${supplierId}/risk-checks`, { method: 'POST' }),
+    request(() => apiClient.post(`/suppliers/${supplierId}/risk-checks`, {})),
   update: (supplierId, supplier) =>
-    request(`/suppliers/${supplierId}`, {
-      method: 'PATCH',
-      body: JSON.stringify(supplier),
-    }),
+    request(() => apiClient.patch(`/suppliers/${supplierId}`, supplier)),
 }
 
 export { supplierApi }

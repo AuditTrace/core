@@ -20,6 +20,7 @@ import { DependencyTree } from '@/features/suppliers/components/DependencyTree'
 import { SecurityAssessmentDialog } from '@/features/suppliers/components/SecurityAssessmentDialog'
 import { SupplierFormDialog } from '@/features/suppliers/components/SupplierFormDialog'
 import { supplierApi } from '@/features/suppliers/lib/supplier-api'
+import { compareSuppliers } from '@/features/suppliers/lib/supplier-sort'
 
 const tabs = [
   { id: 'list', label: 'Fornecedores', icon: Building2 },
@@ -104,6 +105,7 @@ function SuppliersPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [pendingAction, setPendingAction] = useState('')
   const actionInFlightRef = useRef(false)
+  const riskRequestVersionRef = useRef(0)
   const [errorMessage, setErrorMessage] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
   const [supplierForm, setSupplierForm] = useState(null)
@@ -191,11 +193,7 @@ function SuppliersPage() {
           (!riskFilter || supplier.riskLevel === riskFilter) &&
           (!assessmentFilter || supplier.assessmentStatus === assessmentFilter),
       )
-      .sort((left, right) =>
-        sortBy === 'risk'
-          ? left.riskLevel.localeCompare(right.riskLevel, 'pt-BR')
-          : left.name.localeCompare(right.name, 'pt-BR'),
-      )
+      .sort((left, right) => compareSuppliers(left, right, sortBy))
   }, [
     assessmentFilter,
     criticalityFilter,
@@ -226,11 +224,13 @@ function SuppliersPage() {
   async function performAction(actionName, action, success) {
     if (actionInFlightRef.current) return
     actionInFlightRef.current = true
+    riskRequestVersionRef.current += 1
     setPendingAction(actionName)
     setErrorMessage('')
     setSuccessMessage('')
     try {
       await action()
+      setRiskCheckResult(null)
       await loadSuppliers()
       setSuccessMessage(success)
     } catch (error) {
@@ -311,13 +311,16 @@ function SuppliersPage() {
   async function runRiskChecks() {
     if (actionInFlightRef.current) return
     actionInFlightRef.current = true
+    const requestVersion = ++riskRequestVersionRef.current
     setPendingAction('risk-checks')
     setErrorMessage('')
     setSuccessMessage('')
     try {
       const result = await supplierApi.riskChecks(dependencyRootId)
-      setRiskCheckResult(result)
-      setSuccessMessage('Verificação consultiva R03/R04 concluída.')
+      if (requestVersion === riskRequestVersionRef.current) {
+        setRiskCheckResult(result)
+        setSuccessMessage('Verificação consultiva R03/R04 concluída.')
+      }
     } catch (error) {
       setErrorMessage(error.message)
     } finally {
@@ -733,6 +736,7 @@ function SuppliersPage() {
                         className="h-10 w-full rounded-md border bg-background px-3 font-normal"
                         onChange={(event) => {
                           setIsAnalysisLoading(true)
+                          riskRequestVersionRef.current += 1
                           setDependencyRootId(event.target.value)
                           setDependencyAnalysis(null)
                           setRiskCheckResult(null)

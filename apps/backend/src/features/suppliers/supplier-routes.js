@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { sendSuccess } from '../../shared/http/apiResponses.js'
 
 function createSupplierRoutes(service) {
   const router = Router()
@@ -7,7 +8,7 @@ function createSupplierRoutes(service) {
     return async (request, response, next) => {
       try {
         const result = await handler(request)
-        response.status(successStatus).json({ data: result })
+        sendSuccess(response, result, successStatus)
       } catch (error) {
         next(error)
       }

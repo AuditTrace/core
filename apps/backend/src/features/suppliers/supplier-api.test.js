@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import app from '../src/app.js'
+import app, { createApp } from '../../app.js'
 
 let server
 let baseUrl
@@ -121,4 +121,49 @@ test('records assessments and computes risk paths and cycles', async () => {
   assert.equal(dependency.status, 201)
   const cyclicAnalysis = await request('/suppliers/SUP-001/dependency-analysis')
   assert.ok(cyclicAnalysis.payload.data.cycles.length > 0)
+})
+
+test('mantém envelopes oficiais em erros 400, 404 e 409', async () => {
+  const invalid = await request('/suppliers/%20SUP-001')
+  assert.equal(invalid.status, 400)
+  assert.equal(invalid.payload.error.code, 'VALIDATION_ERROR')
+
+  const missing = await request('/suppliers/SUP-NOT-FOUND')
+  assert.equal(missing.status, 404)
+  assert.equal(missing.payload.error.code, 'NOT_FOUND')
+
+  const duplicate = await request('/suppliers/SUP-001/dependencies', {
+    method: 'POST',
+    body: JSON.stringify({ relatedSupplierId: 'SUP-002' }),
+  })
+  assert.equal(duplicate.status, 409)
+  assert.equal(duplicate.payload.error.code, 'CONFLICT')
+})
+
+test('falha inesperada usa HTTP 500 sem expor detalhes internos', async () => {
+  const isolated = createApp({
+    supplierService: {
+      listSuppliers: async () => {
+        throw new Error('private database details')
+      },
+    },
+  })
+  const localServer = isolated.listen(0, '127.0.0.1')
+  try {
+    await new Promise((resolve) => localServer.once('listening', resolve))
+    const response = await fetch(
+      `http://127.0.0.1:${localServer.address().port}/api/suppliers`,
+    )
+    const payload = await response.json()
+    assert.equal(response.status, 500)
+    assert.equal(payload.error.code, 'INTERNAL_ERROR')
+    assert.equal(
+      JSON.stringify(payload).includes('private database details'),
+      false,
+    )
+  } finally {
+    await new Promise((resolve, reject) =>
+      localServer.close((error) => (error ? reject(error) : resolve())),
+    )
+  }
 })

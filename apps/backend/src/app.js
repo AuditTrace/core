@@ -7,6 +7,11 @@ import {
   createSupabaseEvidenceRepository,
 } from './features/audit/index.js'
 import {
+  createSupplierRepository,
+  createSupplierRoutes,
+  createSupplierService,
+} from './features/suppliers/index.js'
+import {
   apiErrorHandler,
   apiNotFoundHandler,
   sendSuccess,
@@ -23,8 +28,13 @@ function createDefaultAuditService() {
   })
 }
 
-function createApp({ auditService = createDefaultAuditService() } = {}) {
+function createApp({
+  auditService = createDefaultAuditService(),
+  supplierService,
+} = {}) {
   const app = express()
+  const resolvedSupplierService =
+    supplierService ?? createSupplierService(createSupplierRepository())
 
   app.use(express.json())
 
@@ -36,6 +46,19 @@ function createApp({ auditService = createDefaultAuditService() } = {}) {
   })
 
   app.use('/api/audit-events', createAuditRouter({ auditService }))
+  app.use(
+    '/api',
+    (request, response, next) => {
+      if (
+        !supplierService &&
+        (request.path === '/policies' || request.path.startsWith('/suppliers'))
+      ) {
+        response.setHeader('X-AuditTrace-Persistence', 'memory-demo')
+      }
+      next()
+    },
+    createSupplierRoutes(resolvedSupplierService),
+  )
   app.use(apiNotFoundHandler)
   app.use(apiErrorHandler)
 

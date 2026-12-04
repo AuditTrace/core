@@ -1,3 +1,5 @@
+import { createApiError } from '../../shared/http/apiResponses.js'
+
 const SECURITY_CRITERIA = [
   'informationSecurityPolicy',
   'accessControl',
@@ -42,11 +44,24 @@ const policies = [
 ]
 
 function createDomainError(code, message, status = 400, details = []) {
-  const error = new Error(message)
-  error.code = code
-  error.status = status
-  error.details = details
-  return error
+  return createApiError(code, message, { status, details })
+}
+
+function requireSupplierId(supplierId) {
+  if (
+    typeof supplierId !== 'string' ||
+    !supplierId ||
+    supplierId.trim() !== supplierId
+  ) {
+    throw createDomainError('VALIDATION_ERROR', 'Invalid supplier ID.')
+  }
+}
+
+function requireInputObject(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw createDomainError('VALIDATION_ERROR', 'Input must be an object.')
+  }
+  return input
 }
 
 function getAssessmentStatus(supplier, now = new Date()) {
@@ -153,6 +168,13 @@ function createSupplierService(
   repository,
   { clock = () => new Date(), hasPurchaseForSupplier } = {},
 ) {
+  let mutationTail = Promise.resolve()
+  function serializeMutation(operation) {
+    const result = mutationTail.then(operation)
+    mutationTail = result.catch(() => {})
+    return result
+  }
+
   function enrichSupplier(supplier) {
     if (!supplier) return null
     const risk = getSupplierRisk(supplier, clock())
@@ -163,7 +185,9 @@ function createSupplierService(
     return (await repository.listSuppliers()).map(enrichSupplier)
   }
 
-  async function getSupplier({ supplierId }) {
+  async function getSupplier(input = {}) {
+    const { supplierId } = requireInputObject(input)
+    requireSupplierId(supplierId)
     const supplier = await repository.getSupplier(supplierId)
     if (!supplier) {
       throw createDomainError('NOT_FOUND', 'Supplier not found.', 404)
@@ -217,10 +241,14 @@ function createSupplierService(
       dependencies: [],
       assessments: [],
     }
-    return enrichSupplier(await repository.saveSupplier(supplier))
+    return enrichSupplier(
+      await repository.saveSupplier(supplier, { createOnly: true }),
+    )
   }
 
-  async function updateSupplier({ supplierId, ...input }) {
+  async function updateSupplier(payload = {}) {
+    const { supplierId, ...input } = requireInputObject(payload)
+    requireSupplierId(supplierId)
     const supplier = await repository.getSupplier(supplierId)
     if (!supplier) {
       throw createDomainError('NOT_FOUND', 'Supplier not found.', 404)
@@ -251,7 +279,9 @@ function createSupplierService(
     return enrichSupplier(await repository.saveSupplier(supplier))
   }
 
-  async function deleteSupplier({ supplierId }) {
+  async function deleteSupplier(input = {}) {
+    const { supplierId } = requireInputObject(input)
+    requireSupplierId(supplierId)
     const supplier = await repository.getSupplier(supplierId)
     if (!supplier) {
       throw createDomainError('NOT_FOUND', 'Supplier not found.', 404)
@@ -277,13 +307,28 @@ function createSupplierService(
     return { supplierId }
   }
 
-  async function recordSecurityAssessment({
-    supplierId,
-    assessorId = '',
-    assessedAt,
-    expiresAt,
-    criteria,
-  }) {
+  async function recordSecurityAssessment(input = {}) {
+    const {
+      supplierId,
+      assessorId = '',
+      assessedAt,
+      expiresAt,
+      criteria,
+    } = requireInputObject(input)
+    requireSupplierId(supplierId)
+    if (
+      typeof assessorId !== 'string' ||
+      (assessorId && assessorId.trim() !== assessorId) ||
+      typeof assessedAt !== 'string' ||
+      !assessedAt.trim() ||
+      typeof expiresAt !== 'string' ||
+      !expiresAt.trim()
+    ) {
+      throw createDomainError(
+        'VALIDATION_ERROR',
+        'Assessment fields are invalid.',
+      )
+    }
     const supplier = await repository.getSupplier(supplierId)
     if (!supplier) {
       throw createDomainError('NOT_FOUND', 'Supplier not found.', 404)
@@ -305,6 +350,8 @@ function createSupplierService(
     }
     if (
       !criteria ||
+      typeof criteria !== 'object' ||
+      Array.isArray(criteria) ||
       SECURITY_CRITERIA.some(
         (criterion) => typeof criteria[criterion] !== 'boolean',
       )
@@ -338,13 +385,17 @@ function createSupplierService(
     return enrichSupplier(supplier)
   }
 
-  async function addDependency({
-    supplierId,
-    relatedSupplierId,
-    relationType = 'depends_on',
-  }) {
+  async function addDependency(input = {}) {
+    const {
+      supplierId,
+      relatedSupplierId,
+      relationType = 'depends_on',
+    } = requireInputObject(input)
+    requireSupplierId(supplierId)
     if (
       typeof relatedSupplierId !== 'string' ||
+      !relatedSupplierId ||
+      relatedSupplierId.trim() !== relatedSupplierId ||
       typeof relationType !== 'string' ||
       !relationType.trim()
     ) {
@@ -378,7 +429,10 @@ function createSupplierService(
     return enrichSupplier(supplier)
   }
 
-  async function removeDependency({ supplierId, relatedSupplierId }) {
+  async function removeDependency(input = {}) {
+    const { supplierId, relatedSupplierId } = requireInputObject(input)
+    requireSupplierId(supplierId)
+    requireSupplierId(relatedSupplierId)
     const supplier = await repository.getSupplier(supplierId)
     if (!supplier) {
       throw createDomainError('NOT_FOUND', 'Supplier not found.', 404)
@@ -398,7 +452,9 @@ function createSupplierService(
     return enrichSupplier(supplier)
   }
 
-  async function analyzeSupplierDependencies({ supplierId }) {
+  async function analyzeSupplierDependencies(input = {}) {
+    const { supplierId } = requireInputObject(input)
+    requireSupplierId(supplierId)
     const suppliers = await listSuppliers()
     if (!suppliers.some((supplier) => supplier.id === supplierId)) {
       throw createDomainError('NOT_FOUND', 'Supplier not found.', 404)
@@ -436,7 +492,9 @@ function createSupplierService(
     }
   }
 
-  async function runSupplierRiskChecks({ supplierId }) {
+  async function runSupplierRiskChecks(input = {}) {
+    const { supplierId } = requireInputObject(input)
+    requireSupplierId(supplierId)
     const supplier = await getSupplier({ supplierId })
     const findings = []
     const { assessmentStatus } = supplier
@@ -468,22 +526,27 @@ function createSupplierService(
     return { supplierId, findings, cycles: analysis.cycles }
   }
 
-  function listPolicies() {
+  async function listPolicies() {
     return policies.map((policy) => ({ ...policy }))
   }
 
   return {
-    addDependency,
+    addDependency: (...args) => serializeMutation(() => addDependency(...args)),
     analyzeSupplierDependencies,
-    createSupplier,
-    deleteSupplier,
+    createSupplier: (...args) =>
+      serializeMutation(() => createSupplier(...args)),
+    deleteSupplier: (...args) =>
+      serializeMutation(() => deleteSupplier(...args)),
     getSupplier,
     listPolicies,
     listSuppliers,
-    recordSecurityAssessment,
-    removeDependency,
+    recordSecurityAssessment: (...args) =>
+      serializeMutation(() => recordSecurityAssessment(...args)),
+    removeDependency: (...args) =>
+      serializeMutation(() => removeDependency(...args)),
     runSupplierRiskChecks,
-    updateSupplier,
+    updateSupplier: (...args) =>
+      serializeMutation(() => updateSupplier(...args)),
   }
 }
 
