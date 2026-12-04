@@ -1167,6 +1167,34 @@ async function runAlertsCoreTests() {
     'peekNextAlert after double failure must not silently dequeue ALT-700',
   )
 
+  const doubleFailDetail = await doubleFailService.getAlert({
+    alertId: 'ALT-700',
+  })
+  assert(
+    doubleFailDetail.status === ALERT_STATUSES.OPEN &&
+      doubleFailDetail.decision === null &&
+      doubleFailDetail.decisionJustification === null,
+    'getAlert after double failure must not expose unconfirmed Reviewed state',
+  )
+
+  const doubleFailReviewedList = await doubleFailService.listAlerts({
+    filters: { status: ALERT_STATUSES.REVIEWED },
+  })
+  assert(
+    doubleFailReviewedList.length === 0,
+    'listAlerts(Reviewed) after double failure must not expose ALT-700',
+  )
+
+  const doubleFailOpenList = await doubleFailService.listAlerts({
+    filters: { status: ALERT_STATUSES.OPEN },
+  })
+  assert(
+    doubleFailOpenList.some(
+      (item) => item.id === 'ALT-700' && item.status === ALERT_STATUSES.OPEN,
+    ),
+    'listAlerts(Open) after double failure must keep ALT-700 as Open',
+  )
+
   // 21. createAlert() concorrente na cauda não causa retentativas em peekNextAlert()
   const tailRepo = createInMemoryAlertRepository()
   const tailQueue = createTestQueueStub()
