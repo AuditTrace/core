@@ -1,43 +1,61 @@
-import { NavLink, Outlet } from 'react-router'
-import { cn } from '@/lib/utils'
+import { useState } from 'react'
+import { Outlet } from 'react-router'
+import { AppHeader } from '@/app/layouts/components/AppHeader'
+import { AppSidebar } from '@/app/layouts/components/AppSidebar'
+import { Sheet, SheetContent, SheetTitle } from '@/shared/components/ui/sheet'
 
-const moduleLinks = [
-  { to: '/dashboard', label: 'Dashboard' },
-  { to: '/compras', label: 'Compras' },
-  { to: '/fornecedores', label: 'Fornecedores' },
-  { to: '/alertas', label: 'Alertas' },
-  { to: '/auditoria', label: 'Auditoria' },
-  { to: '/politicas-e-padroes', label: 'Políticas e Padrões' },
-]
+const SIDEBAR_STORAGE_KEY = 'audittrace-sidebar-collapsed'
+
+function getInitialSidebarCollapsed() {
+  try {
+    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
 
 function SharedLayout() {
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
+    getInitialSidebarCollapsed,
+  )
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false)
+
+  function toggleSidebar() {
+    const nextValue = !isSidebarCollapsed
+    setIsSidebarCollapsed(nextValue)
+
+    try {
+      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(nextValue))
+    } catch {
+      // Keep the preference for the current session if storage is unavailable.
+    }
+  }
+
   return (
-    <div className="min-h-svh bg-background text-foreground">
-      <nav aria-label="Navegação dos módulos" className="border-b bg-card">
-        <div className="mx-auto flex max-w-6xl flex-wrap gap-1 px-4 py-3 sm:px-6">
-          {moduleLinks.map(({ to, label }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end
-              className={({ isActive }) =>
-                cn(
-                  'rounded-md px-3 py-2 text-sm transition-colors',
-                  isActive
-                    ? 'bg-accent font-medium text-accent-foreground'
-                    : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-                )
-              }
-            >
-              {label}
-            </NavLink>
-          ))}
+    <Sheet open={isMobileSidebarOpen} onOpenChange={setIsMobileSidebarOpen}>
+      <div className="flex min-h-svh bg-canvas text-foreground">
+        <AppSidebar
+          collapsed={isSidebarCollapsed}
+          onToggleCollapsed={toggleSidebar}
+        />
+
+        <div className="flex min-h-svh min-w-0 flex-1 flex-col">
+          <AppHeader />
+          <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+            <Outlet />
+          </main>
         </div>
-      </nav>
-      <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
-        <Outlet />
-      </main>
-    </div>
+      </div>
+
+      <SheetContent side="left" showCloseButton={false} className="p-0">
+        <SheetTitle className="sr-only">Navegação principal</SheetTitle>
+        <AppSidebar
+          mobile
+          onNavigate={() => setIsMobileSidebarOpen(false)}
+          onClose={() => setIsMobileSidebarOpen(false)}
+        />
+      </SheetContent>
+    </Sheet>
   )
 }
 

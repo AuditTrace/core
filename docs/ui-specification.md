@@ -1,0 +1,140 @@
+# Especificação de interface — AuditTrace
+
+**Status:** orientação funcional e de interação para futura implementação. Não define o Design System visual definitivo e não altera contratos, estados ou regras. Os contratos de referência são [api-contracts.md](./api-contracts.md), [module-contracts.md](./module-contracts.md) e [data-model.md](./data-model.md). As telas operacionais atuais são placeholders.
+
+## Princípios de interface
+
+- Textos, navegação, datas e feedback em português brasileiro.
+- Tema claro inicialmente; esta especificação não escolhe paleta, tipografia, escala visual ou tokens finais.
+- Desktop-first e adaptável ao mobile, preservando acesso às funções principais em telas estreitas.
+- Linguagem adequada a um projeto acadêmico de apoio à decisão. Não apresentar o produto como ERP, certificação oficial, autenticação ou autorização real.
+- A interface consome a API Express; não se conecta diretamente ao Supabase.
+- Distinguir a operação solicitada, o processamento e o resultado confirmado pelo backend.
+
+## Estrutura global
+
+### Área pública
+
+- **Landing:** apresentação institucional e acesso à demonstração.
+- **Seleção de identidade:** consulta ao backend dos usuários simulados e seleção do ator demonstrativo. O endpoint e os campos ainda precisam ser definidos.
+
+### App Shell operacional
+
+- **Sidebar:** navegação agrupada em Principal, Gestão de Compras e Governança e Riscos, conforme [information-architecture.md](./information-architecture.md).
+- **Header:** nome/identidade do produto, contexto da área e menu para trocar o usuário simulado.
+- **Breadcrumbs:** mostram a localização e, nas páginas de detalhe, a hierarquia da entidade quando houver nomes disponíveis.
+- **Conteúdo:** título da página, abas internas, filtros da consulta, ações disponíveis por contrato e conteúdo correspondente.
+
+Em mobile, a sidebar deve recolher para um padrão navegável por teclado e tecnologia assistiva; o menu de identidade permanece alcançável sem ocupar a área principal. Os rótulos e destinos são os mesmos do desktop.
+
+## Estado de navegação na URL
+
+Abas e filtros de listagem devem ser serializados em query parameters para permitir recarregar e compartilhar a consulta. Os parâmetros abaixo são exemplos de interface, não contrato de servidor:
+
+```text
+/compras?aba=todos&busca=...
+/fornecedores?aba=dependencias
+/alertas?aba=fila&severidade=...
+/auditoria?aba=evidencias
+```
+
+O navegador deve suportar avançar/voltar e recarga preservando a consulta representada na URL. Ao abrir uma entidade relacionada, preservar o contexto de origem quando possível; ao retornar, restaurar a consulta anterior. Os nomes finais e o comportamento para valores inválidos de query parameters devem ser definidos na implementação.
+
+Filtros ou ordenações visuais não reordenam nem consomem a FIFO. Se um filtro for enviado à API, os parâmetros permitidos precisam ser acordados no contrato HTTP. A URL não é fonte de verdade para estado de domínio.
+
+## Dashboard compartilhado
+
+A visão geral é comum à organização demonstrativa e pode apresentar:
+
+- indicadores de compras e aprovações pendentes;
+- alertas, incluindo distribuição por severidade;
+- quantidade de fornecedores críticos, se criticidade e critério forem aprovados;
+- monitoramento R01–R04 sem inventar índice de conformidade ou fórmula não definida;
+- alertas recentes e eventos recentes;
+- atalhos contextuais conforme perfil/papel demonstrativo.
+
+O endpoint e a função de dashboard são propostos, mas `DashboardSummary` não tem formato definido. As métricas precisam ter denominador, janela temporal, regra de contagem e fonte acordados antes de receber valores apresentados como indicadores. Atalhos por perfil personalizam navegação e não representam permissões.
+
+## Módulos e interações
+
+### Compras
+
+- Abas: Todos os pedidos, Pendentes e Aprovados; “Rejeitados” só aparece como estado confirmado após alinhamento.
+- Operações previstas na proposta técnica: criar, consultar, aprovar e alterar valor.
+- Edição geral e rejeição aguardam aprovação de escopo e contratos.
+- Detalhe planejado: Visão geral, Aprovações, Alertas e Histórico. Dados podem ser distribuídos em páginas/abas; não exibir histórico de aprovação como disponível até existir consulta correspondente.
+- Em R01, mostrar a invalidação, a necessidade de nova aprovação, o alerta e o evento apenas após confirmação do backend.
+- Em R02, permitir enviar a tentativa de autoaprovação ao backend; apresentar o HTTP `409` e a referência ao alerta/evento retornada. Não desabilitar localmente a tentativa por comparação entre solicitante e ator.
+
+### Fornecedores
+
+- Abas: Fornecedores, Avaliações de segurança e Dependências.
+- Detalhe planejado: Visão geral, Segurança, Dependências, Compras e Histórico.
+- Cadastro, edição e gerenciamento de relações dependem de contratos ainda ausentes.
+- R03: exibir avaliações e achados de acordo com critérios que forem aprovados; a interface não decide criticidade nem vencimento.
+- R04: consultar o backend e visualizar o grafo desde o MVP. O payload completo, a direção das relações e o critério de risco ainda precisam ser definidos.
+
+#### Grafo de dependências
+
+Controles de zoom e movimentação devem permitir navegar a visualização sem substituir operações por gesto. Selecionar um nó deve apresentar o fornecedor e permitir seguir sua consulta. Caminhos de risco retornados pela DFS devem ser destacados visualmente; ciclos devem ser apresentados quando e como o formato do contrato definir.
+
+Fornecer alternativa textual acessível com lista de fornecedores, relações e caminhos de risco comunicados pela mesma resposta do backend. A informação não pode depender somente de posição, forma ou cor.
+
+### Alertas
+
+- Abas: Fila de revisão, Todos os alertas e Revisados.
+- Detalhe planejado: descrição, evidências, histórico e resultado da revisão.
+- Diferenciar visualmente a posição da fila da ordenação de apresentação. Filtros e ordenações visuais não alteram FIFO.
+- A revisão apenas do primeiro alerta está pendente de alinhamento; até lá, não apresentar como regra confirmada nem impedir revisões com base apenas na interface.
+- Enviar a revisão ao backend e exibir confirmação/erro conforme sua resposta. Não inventar decisões, estados, justificativa obrigatória ou resultado.
+
+### Auditoria
+
+- Abas: Trilha de auditoria e Evidências.
+- Eventos são apresentados sem ações de edição ou exclusão.
+- Consultas contextualizadas por entidade preservam a origem e os filtros de navegação quando possível.
+- Detalhe de evento/evidência pode ser drawer para consulta breve ou página dedicada se a quantidade de informação justificar. A seleção final depende dos contratos e do conteúdo.
+- Exibir a ordem da trilha conforme definição futura do escopo e da ordenação da lista ligada.
+
+### Políticas e padrões
+
+- Abas: Regras de controle e Referências GRC.
+- Catálogo somente leitura; não disponibilizar configuração ou execução de motor de políticas.
+- Detalhe planejado: objetivo/descrição, critérios, referências e ocorrências relacionadas, somente quando os campos e consultas forem definidos.
+- Exibir links contextuais para alertas, eventos e entidades relacionados, sem presumir que cada política terá ocorrências.
+
+## Páginas, drawers e modais
+
+- **Página dedicada:** preferida para detalhes complexos, conteúdo com várias abas e contexto que precisa de URL própria, como compra, fornecedor ou grafo.
+- **Drawer:** consulta rápida de evento, evidência ou entidade relacionada quando a pessoa precisa manter a lista de origem visível.
+- **Modal:** confirmações pontuais e ações curtas que não exigem um fluxo de formulário complexo. Não usar modal para esconder transições ou regras pendentes.
+- A decisão concreta por interação será feita na implementação com base em volume de dados, profundidade de navegação e acessibilidade.
+
+## Feedback e estados de tela
+
+Para cada consulta ou ação, prever estados de carregamento, vazio, erro e sucesso sem criar estados de negócio novos:
+
+- **Carregamento:** indicar que a consulta/ação está em andamento e evitar enviar a mesma ação repetidamente enquanto aguarda.
+- **Vazio:** explicar que não há itens para aquela consulta, sem inferir que não existem dados fora do filtro.
+- **Erro:** mensagem em português, clara e recuperável quando apropriado. Não exibir stack trace, SQL, chaves ou detalhes internos; preservar código de erro para tratamento da interface.
+- **Sucesso:** confirmar a operação somente após a resposta bem-sucedida do backend. Atualizar a lista/detalhe e preservar o contexto da consulta.
+- **Conflito de regra:** explicar o resultado devolvido pela API. Para R02, indicar que a tentativa foi bloqueada e disponibilizar as referências retornadas, se os destinos puderem ser consultados.
+
+## Acessibilidade
+
+- Toda função de navegação e ação deve ser operável por teclado, com foco visível e ordem de foco previsível.
+- Usar nomes acessíveis e rótulos visíveis para navegação, abas, filtros, controles do grafo, botões e campos.
+- Manter contraste suficiente conforme critérios de acessibilidade adotados na implementação; não comunicar severidade, estado ou caminho de risco somente por cor.
+- Comunicar atualizações assíncronas e erros a leitores de tela sem mover foco de forma inesperada.
+- O grafo precisa de alternativa textual navegável por teclado; zoom/movimentação não podem ser os únicos meios de acessar nós e relações.
+- Drawers e modais devem manter foco e permitir fechamento por teclado sem perda inesperada do contexto.
+
+## Identidade demonstrativa e papéis
+
+O header exibe o ator simulado selecionado e oferece a troca para outro usuário retornado pelo backend. A UI pode usar o papel demonstrativo para sugerir atalhos contextuais, conforme a decisão de produto, mas não deve ocultar ações como controle de autorização nem alegar que um ator está autenticado.
+
+A representação técnica de `role` versus `roles`, o conjunto de papéis, os nomes exibidos e a persistência da escolha precisam de alinhamento. Qualquer ação continua submetida ao backend e às regras de domínio; a seleção de usuário não substitui validação de R01/R02.
+
+## Pendências para detalhamento
+
+As lacunas técnicas e seus responsáveis de alinhamento estão centralizados em [information-architecture.md](./information-architecture.md). Para esta especificação, dependem especialmente de definição: campos/contratos de identidade; métricas e formato do dashboard; estados e edição/rejeição de compras; avaliações e criticidade; payload/direção do grafo; estados e FIFO de alertas; consulta de evidências e detalhes; escopo da lista ligada; filtros de navegação contextual. Esta lista não aprova alterações nos contratos existentes.
