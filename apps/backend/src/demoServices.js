@@ -13,18 +13,31 @@ import {
   createMemoryPurchaseStore,
   createPurchaseService,
 } from './features/purchases/index.js'
+import {
+  createSupplierRepository,
+  createSupplierService,
+} from './features/suppliers/index.js'
 
 export function createDemoServices({
   createAlertRepository = createInMemoryAlertRepository,
   auditRepository = createInMemoryAuditRepository(),
   alertQueue = createAlertQueue(),
+  supplierRepository = createSupplierRepository(),
+  supplierClock,
 } = {}) {
-  const repository = createMemoryPurchaseStore()
+  const purchaseRepository = createMemoryPurchaseStore()
   let alertRepository = createAlertRepository()
   const actorDirectory = createDemoActorDirectory()
   const auditService = createAuditService({
     auditRepository,
     evidenceRepository: createInMemoryEvidenceRepository(),
+  })
+  const supplierService = createSupplierService(supplierRepository, {
+    clock: supplierClock,
+    async hasPurchaseForSupplier(supplierId) {
+      const purchases = await purchaseRepository.list()
+      return purchases.some((purchase) => purchase.supplierId === supplierId)
+    },
   })
   let activeTransaction
 
@@ -59,9 +72,9 @@ export function createDemoServices({
 
   const purchaseService = createPurchaseService({
     repository: {
-      ...repository,
+      ...purchaseRepository,
       async changeAmount(input, options) {
-        const result = await repository.changeAmount(input, options)
+        const result = await purchaseRepository.changeAmount(input, options)
         if (options?.transaction) {
           options.transaction.approvalChange = {
             invalidatedApprovalId: result.invalidatedApproval.id,
@@ -73,6 +86,14 @@ export function createDemoServices({
       },
     },
     actorDirectory,
+    async getSupplier(supplierId) {
+      try {
+        return await supplierService.getSupplier({ supplierId })
+      } catch (error) {
+        if (error?.code === 'NOT_FOUND') return null
+        throw error
+      }
+    },
     createAlert: alertsService.createAlert,
     async appendAuditEvent(input, { transaction }) {
       for (const operation of transaction.operations) operation.prepare?.()
@@ -121,8 +142,8 @@ export function createDemoServices({
     return alertsService.reviewAlert(params)
   }
 
-  // Serialize the demo's public calls so no request can observe a staged
-  // purchase, alert or FIFO change while another request is completing it.
+  // Only router-facing methods acquire this queue. Calls between services
+  // already hold it, including purchase creation and supplier deletion.
   let tail = Promise.resolve()
   function serialize(service) {
     return Object.fromEntries(
@@ -139,6 +160,7 @@ export function createDemoServices({
 
   return {
     purchaseService: serialize(purchaseService),
+    supplierService: serialize(supplierService),
     alertsService: serialize({ ...alertsService, reviewAlert }),
     auditService: serialize(auditService),
   }

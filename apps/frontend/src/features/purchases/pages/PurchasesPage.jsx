@@ -244,10 +244,7 @@ function PurchasesPage() {
         if (!controller.signal.aborted) {
           setSuppliersError(operationErrorMessage(cause))
           setSupplierManualMode(
-            (import.meta.env.VITE_PURCHASES_ISOLATED_DEMO === 'true' ||
-              (import.meta.env.DEV &&
-                globalThis.location?.hostname === '127.0.0.1' &&
-                globalThis.location?.port === '5174')) &&
+            import.meta.env.VITE_PURCHASES_ISOLATED_DEMO === 'true' &&
               cause?.status === 404,
           )
         }
