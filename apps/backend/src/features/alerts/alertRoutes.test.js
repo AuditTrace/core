@@ -2,6 +2,7 @@ import express from 'express'
 import {
   apiErrorHandler,
   apiNotFoundHandler,
+  createApiError,
 } from '../../shared/http/apiResponses.js'
 import { createAlertController } from './alertController.js'
 import { createAlertQueue } from './alertQueue.js'
@@ -113,16 +114,27 @@ function createReviewFlowStub() {
 }
 
 /**
- * Executa testes HTTP com o serviço real de `develop` (filtros, ordenação,
- * detalhe, erro 500 sem vazamento) e com o fluxo de revisão/fila.
+ * Executa testes HTTP com o serviço real (compatível com `develop` e com a PR #18),
+ * regressão de sanitização 5xx e fluxo de revisão/fila.
  */
 async function runAlertRoutesTests() {
   // Parte 1: Testes HTTP usando o serviço real + alertQueue + alertFilters
   const realRepository = createInMemoryAlertRepository()
   const realQueue = createAlertQueue()
+  const recordedAuditEvents = []
   const realService = createAlertsService({
     alertRepository: realRepository,
     alertQueue: realQueue,
+    auditWriter: {
+      async appendAuditEvent(eventInput) {
+        const event = {
+          id: `EVT-REAL-${recordedAuditEvents.length + 1}`,
+          ...eventInput,
+        }
+        recordedAuditEvents.push(event)
+        return event
+      },
+    },
   })
 
   await realService.createAlert({
@@ -221,46 +233,191 @@ async function runAlertRoutesTests() {
         JSON.stringify(['ALT-101', 'ALT-102', 'ALT-103']),
       'HTTP filtering and sorting must never alter FIFO queue order',
     )
+
+    // 1.7 Quando integrado com a PR #18 (peekNextAlert/reviewAlert disponíveis no serviço real)
+    if (
+      typeof realService.peekNextAlert === 'function' &&
+      typeof realService.reviewAlert === 'function'
+    ) {
+      const realNextRes = await fetch(`${realServer.baseUrl}/next`)
+      const realNextPayload = await realNextRes.json()
+      assert(
+        realNextRes.status === 200 && realNextPayload.data?.id === 'ALT-101',
+        'Real service /next must return ALT-101 as FIFO head',
+      )
+
+      const realInvalidReviewRes = await fetch(
+        `${realServer.baseUrl}/ALT-101/reviews`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ actorId: 'USR-019', justification: '  ' }),
+        },
+      )
+      assert(
+        realInvalidReviewRes.status === 400,
+        'Real service review with empty justification must return 400',
+      )
+
+      const realReviewRes = await fetch(
+        `${realServer.baseUrl}/ALT-101/reviews`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            actorId: 'USR-019',
+            decision: 'acknowledged',
+            justification: 'Revisão HTTP integrada com sucesso.',
+          }),
+        },
+      )
+      const realReviewPayload = await realReviewRes.json()
+      assert(
+        realReviewRes.status === 200 &&
+          realReviewPayload.data?.alert?.status === 'Reviewed' &&
+          realReviewPayload.data?.auditEvent?.id === 'EVT-REAL-1',
+        'Real service review must return 200 with Reviewed alert and auditEvent',
+      )
+
+      const realConflictRes = await fetch(
+        `${realServer.baseUrl}/ALT-101/reviews`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            actorId: 'USR-020',
+            justification: 'Segunda tentativa.',
+          }),
+        },
+      )
+      assert(
+        realConflictRes.status === 409,
+        'Real service duplicate review must return 409',
+      )
+
+      const realNextAfterRes = await fetch(`${realServer.baseUrl}/next`)
+      const realNextAfterPayload = await realNextAfterRes.json()
+      assert(
+        realNextAfterRes.status === 200 &&
+          realNextAfterPayload.data?.id === 'ALT-102',
+        'Real service /next must advance to ALT-102 after ALT-101 is reviewed',
+      )
+    }
   } finally {
     await realServer.close()
   }
 
-  // Parte 2: Erro 500 de persistência não deve vazar mensagem interna
-  const failingServer = await startTestServer({
+  // Parte 2: Sanitização de erros 5xx (inclusive createApiError com expose/details) e preservação de 4xx
+  let nextSimulatedError = null
+  const errorTestServer = await startTestServer({
     async listAlerts() {
-      throw createDomainError(
-        'PERSISTENCE_ERROR',
-        'pg connection refused at 10.0.0.5:5432 secret_schema',
-      )
+      throw nextSimulatedError
     },
     async peekNextAlert() {
-      return null
+      throw nextSimulatedError
     },
     async getAlert() {
-      return null
+      throw nextSimulatedError
     },
     async reviewAlert() {
-      return null
+      throw nextSimulatedError
     },
   })
+
   try {
-    const error500Res = await fetch(failingServer.baseUrl)
-    const error500Payload = await error500Res.json()
-    assert(
-      error500Res.status === 500 &&
-        error500Payload.error?.code === 'PERSISTENCE_ERROR',
-      'PERSISTENCE_ERROR must return HTTP 500',
+    // 2.1 PERSISTENCE_ERROR já encapsulado por createApiError com mensagem e details sensíveis -> 500 sanitizado
+    nextSimulatedError = createApiError(
+      'PERSISTENCE_ERROR',
+      'mensagem secreta SQL: pg connection refused',
+      { details: { sql: 'SELECT * FROM users' } },
     )
+    const persistenceRes = await fetch(errorTestServer.baseUrl)
+    const persistencePayload = await persistenceRes.json()
     assert(
-      !error500Payload.error?.message?.includes('10.0.0.5') &&
-        !error500Payload.error?.message?.includes('secret_schema'),
-      'HTTP 500 must not expose internal infrastructure details',
+      persistenceRes.status === 500 &&
+        persistencePayload.error?.code === 'PERSISTENCE_ERROR' &&
+        persistencePayload.error?.details === undefined &&
+        !persistencePayload.error?.message?.includes('mensagem secreta SQL'),
+      'createApiError(PERSISTENCE_ERROR) must be sanitized to generic 500 without details',
+    )
+
+    // 2.2 SUPABASE_UNAVAILABLE já encapsulado com details -> 503 sanitizado
+    nextSimulatedError = createApiError(
+      'SUPABASE_UNAVAILABLE',
+      'secret internal supabase endpoint down',
+      { details: { host: 'internal.supabase.local' } },
+    )
+    const unavailableRes = await fetch(errorTestServer.baseUrl)
+    const unavailablePayload = await unavailableRes.json()
+    assert(
+      unavailableRes.status === 503 &&
+        unavailablePayload.error?.code === 'SUPABASE_UNAVAILABLE' &&
+        unavailablePayload.error?.details === undefined &&
+        !unavailablePayload.error?.message?.includes('secret internal'),
+      'createApiError(SUPABASE_UNAVAILABLE) must be sanitized to generic 503 without details',
+    )
+
+    // 2.3 INTERNAL_ERROR explícito com status 500 -> 500 sanitizado
+    nextSimulatedError = createApiError(
+      'INTERNAL_ERROR',
+      'unexpected stack detail',
+      { status: 500, details: { stack: 'secret' } },
+    )
+    const internalRes = await fetch(errorTestServer.baseUrl)
+    const internalPayload = await internalRes.json()
+    assert(
+      internalRes.status === 500 &&
+        internalPayload.error?.code === 'INTERNAL_ERROR' &&
+        internalPayload.error?.details === undefined &&
+        !internalPayload.error?.message?.includes('unexpected stack'),
+      'INTERNAL_ERROR must be sanitized to generic 500 without details',
+    )
+
+    // 2.4 Preservação de mensagens públicas para erros 4xx (400, 404, 409)
+    nextSimulatedError = createDomainError(
+      'VALIDATION_ERROR',
+      'Public validation message',
+    )
+    const err400Res = await fetch(errorTestServer.baseUrl)
+    const err400Payload = await err400Res.json()
+    assert(
+      err400Res.status === 400 &&
+        err400Payload.error?.message === 'Public validation message',
+      '400 VALIDATION_ERROR must preserve public message',
+    )
+
+    nextSimulatedError = createDomainError(
+      'NOT_FOUND',
+      'Public not found message',
+    )
+    const err404Res = await fetch(`${errorTestServer.baseUrl}/ALT-X`)
+    const err404Payload = await err404Res.json()
+    assert(
+      err404Res.status === 404 &&
+        err404Payload.error?.message === 'Public not found message',
+      '404 NOT_FOUND must preserve public message',
+    )
+
+    nextSimulatedError = createDomainError(
+      'CONFLICT',
+      'Public conflict message',
+    )
+    const err409Res = await fetch(`${errorTestServer.baseUrl}/ALT-X/reviews`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actorId: 'USR-1', justification: 'x' }),
+    })
+    const err409Payload = await err409Res.json()
+    assert(
+      err409Res.status === 409 &&
+        err409Payload.error?.message === 'Public conflict message',
+      '409 CONFLICT must preserve public message',
     )
   } finally {
-    await failingServer.close()
+    await errorTestServer.close()
   }
 
-  // Parte 3: Testes HTTP de /next e /reviews
+  // Parte 3: Testes HTTP de /next e /reviews com stub
   const reviewServer = await startTestServer(createReviewFlowStub())
   try {
     const badQueryRes = await fetch(
