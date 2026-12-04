@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import {
   AlertTriangle,
@@ -30,6 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
   Tabs,
+  TabsContent,
   TabsList,
   TabsTrigger,
 } from '@/shared/components/ui'
@@ -39,6 +40,7 @@ import { AlertReviewDialog } from '../components/AlertReviewDialog'
 import { DEMO_ALERTS } from '../mocks/demoAlerts'
 import {
   DECISION_LABELS,
+  EVIDENCE_FILTER_OPTIONS,
   SEVERITY_LABELS,
   SORT_OPTIONS,
   STATUS_LABELS,
@@ -48,6 +50,17 @@ import {
 
 const VALID_TABS = new Set(['fila', 'todos', 'revisados'])
 
+function isValidAlertPayload(candidate) {
+  return (
+    Boolean(candidate) &&
+    typeof candidate === 'object' &&
+    !Array.isArray(candidate) &&
+    typeof candidate.id === 'string' &&
+    candidate.id.trim().length > 0 &&
+    typeof candidate.status === 'string'
+  )
+}
+
 function AlertsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const selectedActorId = useIdentityStore((state) => state.selectedActorId)
@@ -56,10 +69,13 @@ function AlertsPage() {
   const activeTab = VALID_TABS.has(rawTab) ? rawTab : 'fila'
   const severityFilter = searchParams.get('severidade') || 'all'
   const policyFilter = searchParams.get('politica') || 'all'
+  const statusFilter = searchParams.get('status') || 'all'
+  const evidenceFilter = searchParams.get('evidencia') || 'all'
   const searchFilter = searchParams.get('busca') || ''
   const sortOrder = searchParams.get('ordenacao') || 'fifo'
 
   const [alerts, setAlerts] = useState([])
+  const [apiHeadAlertId, setApiHeadAlertId] = useState(null)
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState('')
   const [isDemoMode, setIsDemoMode] = useState(false)
@@ -68,6 +84,10 @@ function AlertsPage() {
   const [reviewAlertTarget, setReviewAlertTarget] = useState(null)
   const [reviewSubmitting, setReviewSubmitting] = useState(false)
   const [reviewError, setReviewError] = useState('')
+
+  const requestAbortRef = useRef(null)
+  const requestIdRef = useRef(0)
+  const sheetTriggerRef = useRef(null)
 
   const updateUrlParam = useCallback(
     (key, value, defaultValue) => {
@@ -87,76 +107,113 @@ function AlertsPage() {
     [setSearchParams],
   )
 
-  const loadFromApi = useCallback(async () => {
-    setLoading(true)
-    setErrorMessage('')
-    setIsDemoMode(false)
-    try {
-      const data = await apiClient.get('/alerts')
-      setAlerts(Array.isArray(data) ? data : [])
-    } catch (error) {
+  const fetchAlertsData = useCallback(async (requestId, signal) => {
+    const [listResult, nextResult] = await Promise.allSettled([
+      apiClient.get('/alerts', { signal }),
+      apiClient.get('/alerts/next', { signal }),
+    ])
+
+    if (requestId !== requestIdRef.current) {
+      return
+    }
+
+    if (listResult.status === 'rejected') {
+      const error = listResult.reason
       if (error?.code === 'REQUEST_ABORTED') {
         return
       }
       setAlerts([])
+      setApiHeadAlertId(null)
       setErrorMessage(
         error?.message ||
           'Não foi possível consultar os alertas no backend Express.',
       )
-    } finally {
       setLoading(false)
+      return
     }
+
+    const listData = listResult.value
+    if (!Array.isArray(listData)) {
+      setAlerts([])
+      setApiHeadAlertId(null)
+      setErrorMessage('Formato de resposta inválido ao listar os alertas.')
+      setLoading(false)
+      return
+    }
+
+    let resolvedHeadId = null
+    if (
+      nextResult.status === 'fulfilled' &&
+      isValidAlertPayload(nextResult.value)
+    ) {
+      resolvedHeadId = nextResult.value.id
+    }
+
+    setAlerts(listData)
+    setApiHeadAlertId(resolvedHeadId)
+    setErrorMessage('')
+    setIsDemoMode(false)
+    setLoading(false)
   }, [])
+
+  const loadFromApi = useCallback(() => {
+    requestAbortRef.current?.abort()
+    const controller = new AbortController()
+    requestAbortRef.current = controller
+    requestIdRef.current += 1
+    const currentId = requestIdRef.current
+
+    setLoading(true)
+    setErrorMessage('')
+    setIsDemoMode(false)
+    fetchAlertsData(currentId, controller.signal)
+  }, [fetchAlertsData])
 
   useEffect(() => {
     const controller = new AbortController()
-    let active = true
+    requestAbortRef.current = controller
+    requestIdRef.current += 1
+    const currentId = requestIdRef.current
 
-    apiClient
-      .get('/alerts', { signal: controller.signal })
-      .then((data) => {
-        if (!active) return
-        setAlerts(Array.isArray(data) ? data : [])
-        setErrorMessage('')
-        setIsDemoMode(false)
-      })
-      .catch((error) => {
-        if (!active || error?.code === 'REQUEST_ABORTED') return
-        setAlerts([])
-        setErrorMessage(
-          error?.message ||
-            'Não foi possível consultar os alertas no backend Express.',
-        )
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
+    fetchAlertsData(currentId, controller.signal)
 
     return () => {
-      active = false
       controller.abort()
     }
-  }, [])
+  }, [fetchAlertsData])
 
   function activateDemoMode() {
+    requestAbortRef.current?.abort()
+    requestAbortRef.current = null
+    requestIdRef.current += 1
+
     setIsDemoMode(true)
     setErrorMessage('')
     setLoading(false)
+    setApiHeadAlertId(null)
     setAlerts(DEMO_ALERTS.map((item) => ({ ...item })))
   }
 
-  // Mapa de posição na fila FIFO (apenas alertas pendentes, independente de filtros visuais)
+  // No modo demonstração a lista segue a ordem FIFO; no modo API, exibe apenas
+  // a cabeça confirmada por GET /api/alerts/next para não inferir posição incorreta.
   const fifoPositionMap = useMemo(() => {
     const map = new Map()
-    let position = 0
-    for (const alert of alerts) {
-      if (alert.status !== 'Reviewed') {
-        position += 1
-        map.set(alert.id, position)
+    if (isDemoMode) {
+      let position = 0
+      for (const alert of alerts) {
+        if (alert.status !== 'Reviewed') {
+          position += 1
+          map.set(alert.id, position)
+        }
       }
+      return map
+    }
+
+    if (apiHeadAlertId) {
+      map.set(apiHeadAlertId, 1)
     }
     return map
-  }, [alerts])
+  }, [alerts, isDemoMode, apiHeadAlertId])
 
   const summary = useMemo(() => {
     let pending = 0
@@ -188,10 +245,21 @@ function AlertsPage() {
         tab: activeTab,
         severity: severityFilter,
         policy: policyFilter,
+        status: statusFilter,
+        evidence: evidenceFilter,
         search: searchFilter,
         sort: sortOrder,
       }),
-    [alerts, activeTab, severityFilter, policyFilter, searchFilter, sortOrder],
+    [
+      alerts,
+      activeTab,
+      severityFilter,
+      policyFilter,
+      statusFilter,
+      evidenceFilter,
+      searchFilter,
+      sortOrder,
+    ],
   )
 
   async function handleSubmitReview({
@@ -228,10 +296,28 @@ function AlertsPage() {
         { actorId, decision, justification },
       )
 
-      const updatedAlert = result?.alert ?? result
+      const updatedAlert =
+        result && typeof result === 'object' && 'alert' in result
+          ? result.alert
+          : result
+
+      if (!isValidAlertPayload(updatedAlert)) {
+        throw new Error(
+          'A API retornou uma resposta incompatível ao registrar a revisão.',
+        )
+      }
+
       setAlerts((prev) =>
         prev.map((item) => (item.id === alertId ? updatedAlert : item)),
       )
+
+      try {
+        const nextHead = await apiClient.get('/alerts/next')
+        setApiHeadAlertId(isValidAlertPayload(nextHead) ? nextHead.id : null)
+      } catch {
+        setApiHeadAlertId(null)
+      }
+
       setReviewAlertTarget(null)
     } catch (error) {
       setReviewError(
@@ -248,6 +334,8 @@ function AlertsPage() {
         const next = new URLSearchParams(prev)
         next.delete('severidade')
         next.delete('politica')
+        next.delete('status')
+        next.delete('evidencia')
         next.delete('busca')
         next.delete('ordenacao')
         return next
@@ -259,6 +347,8 @@ function AlertsPage() {
   const hasActiveFilters =
     severityFilter !== 'all' ||
     policyFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    evidenceFilter !== 'all' ||
     searchFilter.trim() !== '' ||
     sortOrder !== 'fifo'
 
@@ -279,7 +369,7 @@ function AlertsPage() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => loadFromApi()}
+              onClick={loadFromApi}
             >
               <RefreshCw aria-hidden="true" className="mr-1.5 size-4" />
               Atualizar da API
@@ -370,11 +460,12 @@ function AlertsPage() {
 
       <Card>
         <CardContent className="space-y-5 pt-6">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <Tabs
-              value={activeTab}
-              onValueChange={(value) => updateUrlParam('aba', value, 'fila')}
-            >
+          <Tabs
+            value={activeTab}
+            onValueChange={(value) => updateUrlParam('aba', value, 'fila')}
+            className="space-y-5"
+          >
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
               <TabsList>
                 <TabsTrigger value="fila">
                   Fila de revisão ({summary.pending})
@@ -386,217 +477,288 @@ function AlertsPage() {
                   Revisados ({summary.reviewed})
                 </TabsTrigger>
               </TabsList>
-            </Tabs>
 
-            <p className="text-xs text-text-secondary">
-              Filtros e ordenação na tela são visuais e não alteram a sequência
-              FIFO.
-            </p>
-          </div>
+              <p className="text-xs text-text-secondary">
+                Filtros e ordenação na tela são visuais e não alteram a
+                sequência FIFO.
+              </p>
+            </div>
 
-          <div className="grid gap-3 md:grid-cols-4">
-            <Input
-              aria-label="Buscar alertas"
-              placeholder="Buscar por ID, título ou assunto..."
-              value={searchFilter}
-              onChange={(event) =>
-                updateUrlParam('busca', event.target.value, '')
-              }
-            />
+            <div className="grid gap-3 md:grid-cols-3 lg:grid-cols-6">
+              <Input
+                aria-label="Buscar alertas"
+                placeholder="Buscar por ID, título ou assunto..."
+                value={searchFilter}
+                onChange={(event) =>
+                  updateUrlParam('busca', event.target.value, '')
+                }
+                className="md:col-span-3 lg:col-span-2"
+              />
 
-            <Select
-              value={severityFilter}
-              onValueChange={(value) =>
-                updateUrlParam('severidade', value, 'all')
-              }
-            >
-              <SelectTrigger aria-label="Filtrar por severidade">
-                <SelectValue placeholder="Severidade" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todas as severidades</SelectItem>
-                {Object.entries(SEVERITY_LABELS).map(([value, label]) => (
-                  <SelectItem key={value} value={value}>
-                    {label}
+              <Select
+                value={severityFilter}
+                onValueChange={(value) =>
+                  updateUrlParam('severidade', value, 'all')
+                }
+              >
+                <SelectTrigger aria-label="Filtrar por severidade">
+                  <SelectValue placeholder="Severidade" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todas as severidades</SelectItem>
+                  {Object.entries(SEVERITY_LABELS).map(([value, label]) => (
+                    <SelectItem key={value} value={value}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              <Select
+                value={policyFilter}
+                onValueChange={(value) =>
+                  updateUrlParam('politica', value, 'all')
+                }
+              >
+                <SelectTrigger aria-label="Filtrar por política">
+                  <SelectValue placeholder="Política" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todas as políticas</SelectItem>
+                  <SelectItem value="R01">R01 — Valor pós-aprovação</SelectItem>
+                  <SelectItem value="R02">R02 — Autoaprovação</SelectItem>
+                  <SelectItem value="R03">
+                    R03 — Avaliação fornecedor
                   </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+                  <SelectItem value="R04">R04 — Cadeia de risco</SelectItem>
+                </SelectContent>
+              </Select>
 
-            <Select
-              value={policyFilter}
-              onValueChange={(value) =>
-                updateUrlParam('politica', value, 'all')
-              }
-            >
-              <SelectTrigger aria-label="Filtrar por política">
-                <SelectValue placeholder="Política" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todas as políticas</SelectItem>
-                <SelectItem value="R01">R01 — Valor pós-aprovação</SelectItem>
-                <SelectItem value="R02">R02 — Autoaprovação</SelectItem>
-                <SelectItem value="R03">R03 — Avaliação fornecedor</SelectItem>
-                <SelectItem value="R04">R04 — Cadeia de risco</SelectItem>
-              </SelectContent>
-            </Select>
+              <Select
+                value={statusFilter}
+                onValueChange={(value) =>
+                  updateUrlParam('status', value, 'all')
+                }
+              >
+                <SelectTrigger aria-label="Filtrar por status">
+                  <SelectValue placeholder="Status" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos os status</SelectItem>
+                  {Object.entries(STATUS_LABELS).map(([value, label]) => (
+                    <SelectItem key={value} value={value}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
-            <Select
-              value={sortOrder}
-              onValueChange={(value) =>
-                updateUrlParam('ordenacao', value, 'fifo')
-              }
-            >
-              <SelectTrigger aria-label="Ordenação visual">
-                <SelectValue placeholder="Ordenação" />
-              </SelectTrigger>
-              <SelectContent>
-                {SORT_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+              <Select
+                value={evidenceFilter}
+                onValueChange={(value) =>
+                  updateUrlParam('evidencia', value, 'all')
+                }
+              >
+                <SelectTrigger aria-label="Filtrar por evidência">
+                  <SelectValue placeholder="Evidência" />
+                </SelectTrigger>
+                <SelectContent>
+                  {EVIDENCE_FILTER_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
 
-          {loading && <LoadingState label="Carregando alertas" rows={3} />}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="w-full sm:w-64">
+                <Select
+                  value={sortOrder}
+                  onValueChange={(value) =>
+                    updateUrlParam('ordenacao', value, 'fifo')
+                  }
+                >
+                  <SelectTrigger aria-label="Ordenação visual">
+                    <SelectValue placeholder="Ordenação" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SORT_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
 
-          {!loading && errorMessage && (
-            <EmptyState
-              icon={AlertTriangle}
-              title="Não foi possível carregar os alertas da API"
-              description={`${errorMessage} Você pode tentar novamente ou carregar os dados demonstrativos em memória para visualizar o fluxo.`}
-              action={
-                <div className="flex flex-wrap justify-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => loadFromApi()}
-                  >
-                    Tentar novamente
-                  </Button>
-                  <Button type="button" onClick={activateDemoMode}>
-                    Carregar dados de demonstração
-                  </Button>
-                </div>
-              }
-            />
-          )}
+              {hasActiveFilters && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={clearFilters}
+                >
+                  Limpar filtros
+                </Button>
+              )}
+            </div>
 
-          {!loading && !errorMessage && visibleAlerts.length === 0 && (
-            <EmptyState
-              title="Nenhum alerta encontrado para esta consulta"
-              description={
-                hasActiveFilters
-                  ? 'Nenhum item corresponde aos filtros selecionados nesta aba.'
-                  : 'Não há alertas disponíveis nesta aba no momento.'
-              }
-              action={
-                hasActiveFilters && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={clearFilters}
-                  >
-                    Limpar filtros
-                  </Button>
-                )
-              }
-            />
-          )}
+            <TabsContent value={activeTab} className="mt-0 space-y-4">
+              {loading && <LoadingState label="Carregando alertas" rows={3} />}
 
-          {!loading && !errorMessage && visibleAlerts.length > 0 && (
-            <ul className="space-y-3">
-              {visibleAlerts.map((alert) => {
-                const fifoPos = fifoPositionMap.get(alert.id) ?? null
-                const isHead = fifoPos === 1
-                const isReviewed = alert.status === 'Reviewed'
-
-                return (
-                  <li
-                    key={alert.id}
-                    className="flex flex-col justify-between gap-4 rounded-xl border bg-surface p-4 transition-colors hover:bg-surface-subtle/60 md:flex-row md:items-center"
-                  >
-                    <div className="min-w-0 space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {fifoPos !== null && (
-                          <Badge
-                            variant={isHead ? 'default' : 'outline'}
-                            className="font-mono text-xs"
-                          >
-                            {isHead ? 'FIFO #1 (Próximo)' : `FIFO #${fifoPos}`}
-                          </Badge>
-                        )}
-                        <Badge variant="outline" className="font-mono text-xs">
-                          {alert.id}
-                        </Badge>
-                        <Badge variant="secondary">{alert.policyCode}</Badge>
-                        <RiskBadge
-                          label={
-                            SEVERITY_LABELS[alert.severity] ?? alert.severity
-                          }
-                          tone={alert.severity}
-                        />
-                        <StatusBadge
-                          label={STATUS_LABELS[alert.status] ?? alert.status}
-                        />
-                      </div>
-
-                      <h2 className="font-heading text-base font-semibold text-text-primary">
-                        {alert.title}
-                      </h2>
-
-                      <p className="text-xs text-text-secondary">
-                        Assunto:{' '}
-                        <span className="font-medium text-text-primary">
-                          {alert.subjectName
-                            ? `${alert.subjectName} (${alert.subjectId})`
-                            : alert.subjectId}
-                        </span>{' '}
-                        · Evidências: {alert.evidenceIds?.length ?? 0} ·{' '}
-                        {formatAlertDate(alert.createdAt)}
-                      </p>
-
-                      {isReviewed && alert.decisionJustification && (
-                        <p className="text-xs text-text-secondary">
-                          Decisão:{' '}
-                          <strong className="text-text-primary">
-                            {DECISION_LABELS[alert.decision] ?? alert.decision}
-                          </strong>{' '}
-                          — {alert.decisionJustification}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {!loading && errorMessage && (
+                <EmptyState
+                  icon={AlertTriangle}
+                  title="Não foi possível carregar os alertas da API"
+                  description={`${errorMessage} Você pode tentar novamente ou carregar os dados demonstrativos em memória para visualizar o fluxo.`}
+                  action={
+                    <div className="flex flex-wrap justify-center gap-2">
                       <Button
                         type="button"
                         variant="outline"
-                        size="sm"
-                        onClick={() => setDetailAlert(alert)}
+                        onClick={loadFromApi}
                       >
-                        <Eye aria-hidden="true" className="mr-1.5 size-4" />
-                        Detalhes
+                        Tentar novamente
                       </Button>
-                      {!isReviewed && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={() => {
-                            setReviewError('')
-                            setReviewAlertTarget(alert)
-                          }}
-                        >
-                          Revisar
-                        </Button>
-                      )}
+                      <Button type="button" onClick={activateDemoMode}>
+                        Carregar dados de demonstração
+                      </Button>
                     </div>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
+                  }
+                />
+              )}
+
+              {!loading && !errorMessage && visibleAlerts.length === 0 && (
+                <EmptyState
+                  title="Nenhum alerta encontrado para esta consulta"
+                  description={
+                    hasActiveFilters
+                      ? 'Nenhum item corresponde aos filtros selecionados nesta aba.'
+                      : 'Não há alertas disponíveis nesta aba no momento.'
+                  }
+                  action={
+                    hasActiveFilters && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={clearFilters}
+                      >
+                        Limpar filtros
+                      </Button>
+                    )
+                  }
+                />
+              )}
+
+              {!loading && !errorMessage && visibleAlerts.length > 0 && (
+                <ul className="space-y-3">
+                  {visibleAlerts.map((alert) => {
+                    const fifoPos = fifoPositionMap.get(alert.id) ?? null
+                    const isHead = fifoPos === 1
+                    const isReviewed = alert.status === 'Reviewed'
+
+                    return (
+                      <li
+                        key={alert.id}
+                        className="flex flex-col justify-between gap-4 rounded-xl border bg-surface p-4 transition-colors hover:bg-surface-subtle/60 md:flex-row md:items-center"
+                      >
+                        <div className="min-w-0 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {fifoPos !== null && (
+                              <Badge
+                                variant={isHead ? 'default' : 'outline'}
+                                className="font-mono text-xs"
+                              >
+                                {isHead
+                                  ? 'FIFO #1 (Próximo)'
+                                  : `FIFO #${fifoPos}`}
+                              </Badge>
+                            )}
+                            <Badge
+                              variant="outline"
+                              className="font-mono text-xs"
+                            >
+                              {alert.id}
+                            </Badge>
+                            <Badge variant="secondary">
+                              {alert.policyCode}
+                            </Badge>
+                            <RiskBadge
+                              label={
+                                SEVERITY_LABELS[alert.severity] ??
+                                alert.severity
+                              }
+                              tone={alert.severity}
+                            />
+                            <StatusBadge
+                              label={
+                                STATUS_LABELS[alert.status] ?? alert.status
+                              }
+                            />
+                          </div>
+
+                          <h2 className="font-heading text-base font-semibold text-text-primary">
+                            {alert.title}
+                          </h2>
+
+                          <p className="text-xs text-text-secondary">
+                            Assunto:{' '}
+                            <span className="font-medium text-text-primary">
+                              {alert.subjectName
+                                ? `${alert.subjectName} (${alert.subjectId})`
+                                : alert.subjectId}
+                            </span>{' '}
+                            · Evidências: {alert.evidenceIds?.length ?? 0} ·{' '}
+                            {formatAlertDate(alert.createdAt)}
+                          </p>
+
+                          {isReviewed && alert.decisionJustification && (
+                            <p className="text-xs text-text-secondary">
+                              Decisão:{' '}
+                              <strong className="text-text-primary">
+                                {DECISION_LABELS[alert.decision] ??
+                                  alert.decision}
+                              </strong>{' '}
+                              — {alert.decisionJustification}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex shrink-0 flex-wrap items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={(event) => {
+                              sheetTriggerRef.current = event.currentTarget
+                              setDetailAlert(alert)
+                            }}
+                          >
+                            <Eye aria-hidden="true" className="mr-1.5 size-4" />
+                            Detalhes
+                          </Button>
+                          {!isReviewed && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => {
+                                setReviewError('')
+                                setReviewAlertTarget(alert)
+                              }}
+                            >
+                              Revisar
+                            </Button>
+                          )}
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </TabsContent>
+          </Tabs>
         </CardContent>
       </Card>
 
@@ -606,6 +768,7 @@ function AlertsPage() {
           detailAlert ? (fifoPositionMap.get(detailAlert.id) ?? null) : null
         }
         open={Boolean(detailAlert)}
+        restoreFocusRef={sheetTriggerRef}
         onOpenChange={(open) => {
           if (!open) setDetailAlert(null)
         }}

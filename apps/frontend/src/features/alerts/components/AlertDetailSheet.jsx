@@ -24,6 +24,7 @@ function AlertDetailSheet({
   open,
   onOpenChange,
   onStartReview,
+  restoreFocusRef,
 }) {
   if (!alert) {
     return null
@@ -33,7 +34,16 @@ function AlertDetailSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="flex w-full flex-col gap-0 overflow-y-auto sm:max-w-lg">
+      <SheetContent
+        className="flex w-full flex-col gap-0 overflow-y-auto sm:max-w-lg"
+        onCloseAutoFocus={(event) => {
+          if (restoreFocusRef?.current) {
+            event.preventDefault()
+            restoreFocusRef.current.focus()
+            restoreFocusRef.current = null
+          }
+        }}
+      >
         <SheetHeader className="border-b pb-4">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline" className="font-mono text-xs">
@@ -156,6 +166,9 @@ function AlertDetailSheet({
             <Button
               type="button"
               onClick={() => {
+                if (restoreFocusRef) {
+                  restoreFocusRef.current = null
+                }
                 onOpenChange(false)
                 onStartReview(alert)
               }}

@@ -12,14 +12,20 @@ export const STATUS_LABELS = {
 }
 
 export const DECISION_LABELS = {
-  acknowledged: 'Reconhecer ocorrência',
-  approved: 'Aprovar exceção',
-  rejected: 'Rejeitar operação',
-  escalated: 'Escalar para governança',
+  acknowledged: 'Reconhecer',
+  approved: 'Aprovar',
+  rejected: 'Rejeitar',
+  escalated: 'Escalar',
 }
 
+export const EVIDENCE_FILTER_OPTIONS = [
+  { value: 'all', label: 'Todas as evidências' },
+  { value: 'with_evidence', label: 'Com evidência' },
+  { value: 'without_evidence', label: 'Sem evidência' },
+]
+
 export const SORT_OPTIONS = [
-  { value: 'fifo', label: 'Ordem da fila (padrão)' },
+  { value: 'fifo', label: 'Ordem padrão' },
   { value: 'severity_desc', label: 'Severidade (maior primeiro)' },
   { value: 'created_asc', label: 'Mais antigos primeiro' },
   { value: 'created_desc', label: 'Mais recentes primeiro' },
@@ -52,7 +58,7 @@ export function formatAlertDate(isoString) {
  */
 export function applyVisualAlertFilters(
   alerts,
-  { tab, severity, policy, search, sort },
+  { tab, severity, policy, status, evidence, search, sort },
 ) {
   const normalizedSearch = search.trim().toLowerCase()
 
@@ -65,12 +71,25 @@ export function applyVisualAlertFilters(
     if (tab === 'revisados' && !isReviewed) {
       return false
     }
+    if (status && status !== 'all' && alert.status !== status) {
+      return false
+    }
     if (severity !== 'all' && alert.severity !== severity) {
       return false
     }
     if (policy !== 'all' && alert.policyCode !== policy) {
       return false
     }
+
+    const hasEvidence =
+      Boolean(alert.evidenceAvailable) || (alert.evidenceIds?.length ?? 0) > 0
+    if (evidence === 'with_evidence' && !hasEvidence) {
+      return false
+    }
+    if (evidence === 'without_evidence' && hasEvidence) {
+      return false
+    }
+
     if (normalizedSearch) {
       const fields = [
         alert.id,
