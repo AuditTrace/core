@@ -94,6 +94,20 @@ O menu de identidade continua usando a store de atores simulados, e o popover de
 - O cliente HTTP frontend usa `fetch`, `/api` por padrão e pode receber uma URL pública alternativa por `VITE_API_BASE_URL`. Ele normaliza `{ data }` e `{ error }`; essa variável não deve conter credenciais.
 - Respostas Express seguem `{ data }` e erros `{ error: { code, message, details? } }`. Erros inesperados são apresentados como `INTERNAL_ERROR`, sem detalhes internos. Rotas inexistentes e JSON inválido usam o mesmo envelope.
 
+### Demonstração integrada de Compras, Alertas e Auditoria
+
+`npm run dev:backend:demo` ativa a composição em memória da API oficial em `127.0.0.1:3000`. Cada processo começa sem compras, alertas ou eventos. Os dados são descartados ao encerrar ou reiniciar o processo. `npm run dev:backend` mantém a composição padrão com o repository Supabase de auditoria.
+
+Compras e a Central de Alertas usam o mesmo serviço de Alertas, repository em memória e fila FIFO. O serviço de Auditoria e sua cadeia global são compartilhados entre Compras, revisão de alertas e consultas da API. A composição local serializa as chamadas desses módulos. Compras prepara suas alterações e o novo alerta é gravado numa cópia privada do repository. Após a gravação da auditoria, a composição confirma a compra, publica o repository e enfileira o alerta. Uma falha na gravação do alerta ou da auditoria descarta as alterações preparadas. Copiar os alertas existentes em cada criação custa `O(n + E)` em tempo e espaço para `n` alertas e `E` vínculos de evidência. A coordenação se limita ao processo demonstrativo. A estratégia de transação PostgreSQL continua pendente.
+
+As evidências dos casos R01/R02 aparecem em `evidenceData` no detalhe dos eventos da API. A evidência demonstrativa R01 inclui o ID da aprovação invalidada e os valores anterior e novo em centavos. O serviço de Auditoria mantém o repository de evidências em memória na composição, mas o contrato HTTP disponível consulta apenas eventos e suas evidências incorporadas.
+
+Compras e Alertas verificam a existência dos atores no mesmo diretório demonstrativo. O diretório reaproveita os IDs `USR-001` a `USR-003` do App Shell e acrescenta `USR-004` para a simulação R02. Compras seleciona o ator em seu próprio formulário. Alertas envia a identidade do App Shell. O seed v2 tem outro conjunto de usuários, independente dos atores da demonstração.
+
+O catálogo de fornecedores, as avaliações R03, a DFS de R04 e a interface de políticas entram após a revisão das frentes correspondentes. Os estados de compras e aprovações coincidem com o schema v2. A persistência de Compras ainda precisa de repositories, conversão para `numeric(12,2)`, IDs com FKs válidas e alinhamento sobre valor zero, aceito pelo schema. Para Alertas, a integração depende do alinhamento de estados e decisões, do vínculo de evidências e da reidratação FIFO por `queue_position`. O Dashboard e as notificações do App Shell ainda exibem fixtures.
+
+A integração da composição e dos testes HTTP pertence à frente de arquitetura e integração de Victória Maciel. O Codex auxiliou na análise dos contratos, na composição demonstrativa e nas verificações locais, reutilizando as implementações de Compras, Alertas e Auditoria da equipe. Também auxiliou na correção da confirmação parcial e nos testes HTTP com falha controlada nos repositories em memória. A revisão independente continua sendo uma etapa da equipe.
+
 ## Regras de negócio
 
 - **R01 — alteração após aprovação:** alterar valor invalida a aprovação correspondente, exige nova aprovação e registra alerta e evento de auditoria. A tabela existente `pedidos_compra` (`purchase_orders` no modelo alvo) não guarda histórico suficiente; `purchase_approvals` é proposta para complementar o modelo.

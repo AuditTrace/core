@@ -99,6 +99,10 @@ A infraestrutura compartilhada não implementa autenticação, dashboard nem os 
 
 `GET /api/audit-events` retorna `{ data: AuditEvent[] }`, ordenado por `sequence_number` ascendente por padrão; `order=desc` retorna a ordem inversa. O endpoint lê apenas pela API Express. Sem configuração Supabase, responde `503 SUPABASE_UNAVAILABLE`; falhas de persistência respondem `500 PERSISTENCE_ERROR`. Não há mock como fallback.
 
+No modo demonstrativo explícito (`npm run dev:backend:demo`), a API monta as rotas existentes de compras, alertas e auditoria com repositories em memória. Além dos endpoints da tabela, ficam disponíveis `GET /api/purchases/demo-actors`, `GET /api/purchases/:purchaseId/history`, `GET /api/purchases/:purchaseId/trace`, `POST /api/purchases/:purchaseId/rejection` (provisório) e `GET /api/alerts/:alertId`. A consulta de eventos usa o mesmo endpoint e o detalhe da auditoria renderiza a evidência demonstrativa no campo `evidenceData` do evento. A composição padrão continua expondo a auditoria via Supabase.
+
+Nesse modo, a revisão de alerta usa o mesmo diretório de atores demonstrativos de Compras. Um `actorId` bem formado e ausente do diretório recebe `404 NOT_FOUND` na revisão.
+
 Os endpoints `risk-checks` e `reviews` tornam explícitos comandos que podem persistir vários registros. A equipe deve aprovar seus gatilhos e campos antes da implementação. Filtros e ordenações das respostas não alteram a fila FIFO.
 
 ## Payloads de referência
