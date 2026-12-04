@@ -4,7 +4,7 @@ import { NotFoundPage } from '@/app/pages/NotFoundPage'
 import { AlertsPage } from '@/features/alerts/pages/AlertsPage'
 import { AuditPage } from '@/features/audit/pages/AuditPage'
 import { DashboardPage } from '@/features/dashboard'
-import { PoliciesPage } from '@/features/policies/pages/PoliciesPage'
+import { PoliciesPage } from '@/features/policies'
 import { PurchasesPage } from '@/features/purchases/pages/PurchasesPage'
 import { SuppliersPage } from '@/features/suppliers/pages/SuppliersPage'
 
