@@ -1,302 +1,377 @@
-import { RefreshCw, Search } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
-import { apiClient } from '@/shared/api/apiClient'
-import { EmptyState } from '@/shared/components/EmptyState'
-import { LoadingState } from '@/shared/components/LoadingState'
-import { PageHeader } from '@/shared/components/PageHeader'
+import { AlertCircle, FileSearch, RefreshCw, SearchX } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router'
+import { EmptyState, LoadingState, PageHeader } from '@/shared/components'
+import {
+  Badge,
+  Button,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@/shared/components/ui'
+import { demoActors } from '@/shared/mocks/demoActors'
+import { AuditDetailSheet } from '../components/AuditDetailSheet'
+import { AuditFilters } from '../components/AuditFilters'
+import { AuditEventTable, AuditEvidenceTable } from '../components/AuditTable'
+import { AuditTimeline } from '../components/AuditTimeline'
+import {
+  entityText,
+  eventsForEntity,
+  filterAuditEvents,
+  filterEvidence,
+  indexAuditRecords,
+  orderEvents,
+  readAuditFilters,
+  resolveEntityKey,
+  selectionForSource,
+} from '../logic/auditRecords'
+import { getAuditData } from '../services/auditService'
 
-const ENTITY_LABELS = {
-  purchase_order: 'Compra',
-  supplier: 'Fornecedor',
-  alert: 'Alerta',
-  purchase_approval: 'Aprovação',
-  security_assessment: 'Avaliação de segurança',
-  policy: 'Política',
+const EVENT_FILTERS = [
+  'busca',
+  'entidade',
+  'tipo',
+  'ator',
+  'de',
+  'ate',
+  'ordem',
+]
+const EVIDENCE_FILTERS = ['busca', 'entidade', 'alerta']
+const EMPTY_DATA = { events: [], evidence: null }
+const DEMO_ACTORS = new Map(demoActors.map(({ id, name }) => [id, name]))
+
+function getErrorMessage(error) {
+  if (error?.status === 404)
+    return 'A consulta de auditoria ainda não está disponível na API deste ambiente.'
+  if (error?.code === 'SUPABASE_UNAVAILABLE')
+    return 'A persistência de auditoria não está configurada neste ambiente.'
+  return 'Não foi possível carregar a trilha de auditoria.'
 }
 
-function formatDate(value) {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) {
-    return 'Data indisponível'
-  }
-
-  return new Intl.DateTimeFormat('pt-BR', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  }).format(date)
-}
-
-function formatEventType(value) {
-  return String(value ?? '').replaceAll('_', ' ')
-}
-
-function AuditPage() {
-  const [events, setEvents] = useState([])
-  const [search, setSearch] = useState('')
-  const [entityType, setEntityType] = useState('')
-  const [order, setOrder] = useState('desc')
-  const [isLoading, setIsLoading] = useState(true)
-  const [errorMessage, setErrorMessage] = useState('')
-  const [reloadVersion, setReloadVersion] = useState(0)
+function useAuditData(source) {
+  const [version, setVersion] = useState(0)
+  const [result, setResult] = useState(null)
 
   useEffect(() => {
     const controller = new AbortController()
-
-    apiClient
-      .get('/audit-events', {
-        query: { order },
-        signal: controller.signal,
-      })
-      .then((result) => {
-        if (!Array.isArray(result)) {
-          throw new Error('Unexpected audit response')
-        }
-        setEvents(result)
+    getAuditData({ source, signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) setResult({ source, version, data })
       })
       .catch((error) => {
         if (!controller.signal.aborted) {
-          setErrorMessage(
-            error?.code === 'SUPABASE_UNAVAILABLE'
-              ? 'O serviço de persistência não está configurado neste ambiente.'
-              : 'Não foi possível carregar o histórico de auditoria.',
-          )
+          setResult({ source, version, message: getErrorMessage(error) })
         }
       })
-      .finally(() => {
-        if (!controller.signal.aborted) {
-          setIsLoading(false)
-        }
-      })
-
     return () => controller.abort()
-  }, [order, reloadVersion])
+  }, [source, version])
 
-  function reloadEvents() {
-    setIsLoading(true)
-    setErrorMessage('')
-    setReloadVersion((version) => version + 1)
+  const refresh = () => setVersion((previous) => previous + 1)
+  const isLoading = result?.source !== source || result.version !== version
+  return {
+    isLoading,
+    refresh,
+    data: (!isLoading && result.data) || EMPTY_DATA,
+    errorMessage: !isLoading && result.message,
   }
+}
 
-  function toggleOrder() {
-    setIsLoading(true)
-    setErrorMessage('')
-    setOrder((currentOrder) => (currentOrder === 'desc' ? 'asc' : 'desc'))
-  }
-
-  const filteredEvents = useMemo(() => {
-    const normalizedSearch = search.trim().toLocaleLowerCase('pt-BR')
-
-    return events.filter((event) => {
-      if (entityType && event.entityType !== entityType) {
-        return false
-      }
-
-      if (!normalizedSearch) {
-        return true
-      }
-
-      const searchableText = [
-        event.eventType,
-        event.entityType,
-        ENTITY_LABELS[event.entityType],
-        event.entityId,
-        event.id,
-        event.actorId,
-        event.relatedPolicyCode,
-        event.correlationId,
-        event.details,
-      ]
+function AuditListing({
+  isEvidence,
+  filters,
+  data,
+  index,
+  actorName,
+  onChange,
+  onClear,
+  onOpen,
+}) {
+  const evidence = data.evidence ?? []
+  const descriptions = data.evidenceDescriptions ?? {}
+  const records = isEvidence
+    ? filterEvidence(evidence, filters, index.eventsById, descriptions)
+    : filterAuditEvents(data.events, filters, actorName)
+  const hasRecords = (isEvidence ? evidence : data.events).length > 0
+  const invalidPeriod =
+    !isEvidence && filters.de && filters.ate && filters.de > filters.ate
+  const entityEvents =
+    !isEvidence && filters.entidade
+      ? orderEvents(eventsForEntity(data.events, filters.entidade))
+      : []
+  const resultLabel = isEvidence
+    ? records.length === 1
+      ? 'evidência'
+      : 'evidências'
+    : records.length === 1
+      ? 'evento'
+      : 'eventos'
+  const evidenceEvents = isEvidence
+    ? [...new Set(evidence.map((item) => item.auditEventId))]
+        .map((id) => index.eventsById.get(id))
         .filter(Boolean)
-        .join(' ')
-        .toLocaleLowerCase('pt-BR')
-
-      return searchableText.includes(normalizedSearch)
-    })
-  }, [entityType, events, search])
+    : []
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Auditoria"
-        description="Histórico cronológico de eventos persistidos e seus vínculos."
-        actions={
-          <button
-            type="button"
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border bg-surface px-3 text-sm font-medium text-text-primary transition-colors hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
-            onClick={reloadEvents}
-            disabled={isLoading}
-          >
-            <RefreshCw
-              aria-hidden="true"
-              className={`size-4 ${isLoading ? 'animate-spin' : ''}`}
-            />
-            Atualizar
-          </button>
-        }
-      />
-
-      <section
-        aria-label="Filtros do histórico"
-        className="grid gap-3 rounded-xl border border-border bg-surface p-4 sm:grid-cols-[minmax(0,1fr)_16rem] lg:grid-cols-[minmax(0,1fr)_16rem_auto]"
-      >
-        <label className="relative block">
-          <span className="sr-only">Buscar eventos</span>
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-text-secondary"
-          />
-          <input
-            className="min-h-10 w-full rounded-lg border border-border bg-background pr-3 pl-9 text-sm text-text-primary placeholder:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            type="search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Buscar por evento, entidade ou ator"
-          />
-        </label>
-
-        <label className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 text-sm text-text-secondary">
-          <span>Entidade</span>
-          <select
-            className="min-h-10 min-w-0 rounded-lg border border-border bg-background px-3 text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            value={entityType}
-            onChange={(event) => setEntityType(event.target.value)}
-          >
-            <option value="">Todas</option>
-            {Object.entries(ENTITY_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <button
-          type="button"
-          className="min-h-10 rounded-lg border border-border bg-background px-3 text-sm font-medium text-text-primary transition-colors hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          onClick={toggleOrder}
-          aria-label="Alternar ordenação do histórico"
-        >
-          {order === 'desc'
-            ? 'Mais recentes primeiro'
-            : 'Mais antigos primeiro'}
-        </button>
-      </section>
-
-      {errorMessage ? (
-        <section
-          role="alert"
-          className="rounded-xl border border-risk-high/30 bg-risk-high-bg p-5 text-sm text-risk-high"
-        >
-          <p>{errorMessage}</p>
-          <button
-            type="button"
-            className="mt-3 min-h-9 rounded-lg border border-current px-3 font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
-            onClick={reloadEvents}
-          >
-            Tentar novamente
-          </button>
-        </section>
-      ) : isLoading ? (
-        <LoadingState label="Carregando histórico de auditoria" />
-      ) : filteredEvents.length === 0 ? (
-        <EmptyState
-          title={
-            events.length === 0
-              ? 'Nenhum evento registrado'
-              : 'Nenhum resultado'
-          }
-          description={
-            events.length === 0
-              ? 'Os eventos aparecerão aqui após serem persistidos pela aplicação.'
-              : 'Ajuste a busca ou o filtro de entidade para ver outros eventos.'
-          }
-          className="border-border"
+    <>
+      <section className="min-w-0 overflow-hidden rounded-xl border bg-surface shadow-xs">
+        <AuditFilters
+          isEvidence={isEvidence}
+          filters={filters}
+          events={isEvidence ? evidenceEvents : data.events}
+          evidence={evidence}
+          actorName={actorName}
+          onChange={onChange}
+          onClear={onClear}
         />
-      ) : (
-        <ol
-          aria-label="Eventos de auditoria"
-          className="relative space-y-3 before:absolute before:top-5 before:bottom-5 before:left-[1.125rem] before:w-px before:bg-primary/25"
-        >
-          {filteredEvents.map((event) => (
-            <li
-              key={event.id}
-              className="relative rounded-xl border border-border bg-surface p-4 pl-12 shadow-sm"
+        {invalidPeriod ? (
+          <p role="alert" className="p-4 text-sm font-medium text-destructive">
+            A data inicial deve ser anterior ou igual à data final.
+          </p>
+        ) : (
+          <>
+            <p
+              role="status"
+              className="border-b px-4 py-3 text-sm text-muted-foreground lg:px-5"
             >
-              <span
-                aria-hidden="true"
-                className="absolute top-5 left-3 size-4 rounded-full border-4 border-surface bg-primary ring-1 ring-primary/30"
+              <span className="font-semibold text-foreground">
+                {records.length}
+              </span>{' '}
+              {resultLabel}
+            </p>
+            {records.length === 0 ? (
+              <div className="p-4">
+                <EmptyState
+                  icon={SearchX}
+                  title={
+                    hasRecords
+                      ? 'Nenhum resultado'
+                      : isEvidence
+                        ? 'Nenhuma evidência registrada'
+                        : 'Nenhum evento registrado'
+                  }
+                  description={
+                    hasRecords
+                      ? 'Ajuste a busca ou os filtros para encontrar outros registros.'
+                      : 'Os registros aparecerão aqui quando estiverem disponíveis.'
+                  }
+                  mascotVariant={hasRecords ? undefined : 'neutral'}
+                />
+              </div>
+            ) : isEvidence ? (
+              <AuditEvidenceTable
+                evidence={records}
+                eventsById={index.eventsById}
+                descriptions={descriptions}
+                onOpen={onOpen}
               />
-              <article className="min-w-0">
-                <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-                  <div className="min-w-0">
-                    <h2 className="break-words text-sm font-semibold text-text-primary">
-                      {formatEventType(event.eventType)}
-                    </h2>
-                    <p className="mt-1 break-all text-xs text-text-secondary">
-                      {ENTITY_LABELS[event.entityType] ?? event.entityType}:{' '}
-                      <span className="font-medium text-text-primary">
-                        {event.entityId}
-                      </span>
-                    </p>
-                  </div>
-                  <time
-                    className="shrink-0 text-xs tabular-nums text-text-secondary"
-                    dateTime={event.createdAt}
-                  >
-                    {formatDate(event.createdAt)}
-                  </time>
-                </div>
-
-                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary">
-                  <span>
-                    ID do evento:{' '}
-                    <span className="font-medium text-text-primary">
-                      {event.id}
-                    </span>
-                  </span>
-                  {event.actorId && <span>Ator: {event.actorId}</span>}
-                  <span>
-                    Evento anterior:{' '}
-                    <span className="font-medium text-text-primary">
-                      {event.previousEventId ?? 'Raiz da cadeia'}
-                    </span>
-                  </span>
-                  {event.relatedPolicyCode && (
-                    <span>Política: {event.relatedPolicyCode}</span>
-                  )}
-                  {event.correlationId && (
-                    <span>Correlação: {event.correlationId}</span>
-                  )}
-                  {event.sequenceNumber !== undefined && (
-                    <span>Sequência: {event.sequenceNumber}</span>
-                  )}
-                </div>
-
-                {(event.details ||
-                  (event.evidenceData !== undefined &&
-                    event.evidenceData !== null)) && (
-                  <details className="mt-3 rounded-lg bg-surface-alt/60 px-3 py-2 text-sm">
-                    <summary className="cursor-pointer font-medium text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-                      Detalhes e evidências
-                    </summary>
-                    {event.details && (
-                      <p className="mt-2 whitespace-pre-wrap break-words text-text-secondary">
-                        {event.details}
-                      </p>
-                    )}
-                    {event.evidenceData !== undefined &&
-                      event.evidenceData !== null && (
-                        <pre className="mt-2 overflow-x-auto rounded-md bg-background p-2 text-xs text-text-secondary">
-                          {JSON.stringify(event.evidenceData, null, 2)}
-                        </pre>
-                      )}
-                  </details>
-                )}
-              </article>
-            </li>
-          ))}
-        </ol>
+            ) : (
+              <AuditEventTable
+                events={records}
+                evidenceByEvent={index.evidenceByEvent}
+                actorName={actorName}
+                onOpen={onOpen}
+              />
+            )}
+          </>
+        )}
+      </section>
+      {!invalidPeriod && records.length > 0 && entityEvents.length > 1 && (
+        <section className="mt-5 space-y-4 rounded-xl border bg-surface p-4 shadow-xs sm:p-5">
+          <h2 className="font-heading font-semibold wrap-anywhere">
+            Linha do tempo · {entityText(entityEvents[0])}
+          </h2>
+          <AuditTimeline
+            events={entityEvents}
+            actorName={actorName}
+            onOpen={onOpen}
+          />
+        </section>
       )}
+    </>
+  )
+}
+
+function AuditPage() {
+  const [params, setParams] = useSearchParams()
+  const isEvidence = params.get('aba') === 'evidencias'
+  const activeTab = isEvidence ? 'evidencias' : 'trilha'
+  const source = params.get('fonte') === 'api' ? 'api' : 'demo'
+  const filterKeys = isEvidence ? EVIDENCE_FILTERS : EVENT_FILTERS
+  const { data, isLoading, errorMessage, refresh } = useAuditData(source)
+  const urlFilters = readAuditFilters(params, filterKeys)
+  const filters = {
+    ...urlFilters,
+    entidade: resolveEntityKey(urlFilters.entidade, data.events),
+  }
+  const index = useMemo(
+    () => indexAuditRecords(data.events, data.evidence ?? []),
+    [data],
+  )
+  const [selection, setSelection] = useState(null)
+  const openingButtonRef = useRef(null)
+  const headerRef = useRef(null)
+  const activeSelection = selectionForSource(selection, source)
+  if (activeSelection !== selection) {
+    // Discard the old selection, including when the source changes via history.
+    setSelection(activeSelection)
+  }
+
+  function actorName(id) {
+    if (!id) return 'Ator não informado'
+    return (source === 'demo' && DEMO_ACTORS.get(id)) || id
+  }
+
+  function updateParam(key, value, replace = false) {
+    const next = new URLSearchParams(params)
+    if (value) next.set(key, value)
+    else next.delete(key)
+    setParams(next, { replace, preventScrollReset: true })
+  }
+
+  function clearFilters() {
+    const next = new URLSearchParams(params)
+    for (const key of filterKeys) next.delete(key)
+    setParams(next, { preventScrollReset: true })
+  }
+
+  function openRecord(kind, id, trigger) {
+    if (!activeSelection) openingButtonRef.current = trigger
+    setSelection({ kind, id, source })
+  }
+
+  function restoreFocus() {
+    const trigger = openingButtonRef.current
+    if (trigger?.isConnected) trigger.focus()
+    else headerRef.current?.focus()
+    openingButtonRef.current = null
+  }
+
+  return (
+    <div className="min-w-0 space-y-5">
+      <div ref={headerRef} tabIndex={-1} className="outline-none">
+        <PageHeader
+          title="Auditoria"
+          description="Reconstrua acontecimentos e consulte os registros que sustentam cada decisão."
+          actions={
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                updateParam('fonte', source === 'demo' ? 'api' : '')
+              }
+            >
+              {source === 'demo' ? 'Consultar API' : 'Abrir demonstração'}
+            </Button>
+          }
+        />
+      </div>
+
+      <Tabs
+        value={activeTab}
+        onValueChange={(tab) =>
+          updateParam('aba', tab === 'evidencias' ? tab : '')
+        }
+        className="gap-4"
+      >
+        <TabsList
+          aria-label="Consultas de auditoria"
+          className="max-w-full self-start"
+        >
+          <TabsTrigger value="trilha">Trilha de auditoria</TabsTrigger>
+          <TabsTrigger value="evidencias">Evidências</TabsTrigger>
+        </TabsList>
+
+        {['trilha', 'evidencias'].map((tab) => (
+          <TabsContent key={tab} value={tab} className="space-y-4">
+            {activeTab === tab && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-primary/15 bg-primary-soft/60 px-3 py-2.5 text-sm text-primary-deep sm:px-4">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <Badge
+                      variant="outline"
+                      className="border-primary/20 bg-surface text-primary-deep"
+                    >
+                      {source === 'demo'
+                        ? 'Dados demonstrativos'
+                        : 'Consulta à API'}
+                    </Badge>
+                    <span className="text-xs">
+                      Somente consulta
+                      {isEvidence ? '' : ' · Horário de Brasília'}
+                    </span>
+                  </div>
+                  {source === 'api' && !isEvidence && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={refresh}
+                      disabled={isLoading}
+                    >
+                      <RefreshCw aria-hidden="true" />
+                      Atualizar
+                    </Button>
+                  )}
+                </div>
+
+                {isEvidence && source === 'api' ? (
+                  <EmptyState
+                    icon={FileSearch}
+                    title="Consulta de evidências indisponível"
+                    description="A API disponibiliza apenas os dados de evidência anexados aos eventos. Consulte esses dados no detalhe da trilha."
+                  />
+                ) : errorMessage ? (
+                  <div
+                    role="alert"
+                    className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/20 bg-risk-critical-bg p-4 text-sm text-destructive"
+                  >
+                    <AlertCircle
+                      aria-hidden="true"
+                      className="size-4 shrink-0"
+                    />
+                    <p className="flex-1">{errorMessage}</p>
+                    <Button type="button" variant="outline" onClick={refresh}>
+                      Tentar novamente
+                    </Button>
+                  </div>
+                ) : isLoading ? (
+                  <LoadingState
+                    label={
+                      isEvidence
+                        ? 'Carregando evidências'
+                        : 'Carregando histórico de auditoria'
+                    }
+                  />
+                ) : (
+                  <AuditListing
+                    isEvidence={isEvidence}
+                    filters={filters}
+                    data={data}
+                    index={index}
+                    actorName={actorName}
+                    onChange={(key, value) =>
+                      updateParam(key, value, key === 'busca')
+                    }
+                    onClear={clearFilters}
+                    onOpen={openRecord}
+                  />
+                )}
+              </>
+            )}
+          </TabsContent>
+        ))}
+      </Tabs>
+
+      <AuditDetailSheet
+        selection={activeSelection}
+        data={data}
+        index={index}
+        actorName={actorName}
+        onOpen={openRecord}
+        onClose={() => setSelection(null)}
+        returnFocus={restoreFocus}
+      />
     </div>
   )
 }

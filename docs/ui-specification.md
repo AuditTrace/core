@@ -117,6 +117,7 @@ Fornecer alternativa textual acessível com lista de fornecedores, relações e 
 - Abas: Trilha de auditoria e Evidências.
 - Eventos são apresentados sem ações de edição ou exclusão.
 - Consultas contextualizadas por entidade preservam a origem e os filtros de navegação quando possível.
+- O filtro de entidade na URL usa tipo e ID. Links antigos com apenas o ID são resolvidos quando há um único tipo correspondente. Datas de calendário inválidas na URL são ignoradas, e o período é aplicado no horário de Brasília.
 - Detalhe de evento/evidência pode ser drawer para consulta breve ou página dedicada se a quantidade de informação justificar. A seleção final depende dos contratos e do conteúdo.
 - Exibir a ordem da trilha conforme definição futura do escopo e da ordenação da lista ligada.
 
