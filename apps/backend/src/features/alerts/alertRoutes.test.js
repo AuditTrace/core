@@ -4,8 +4,11 @@ import {
   apiNotFoundHandler,
 } from '../../shared/http/apiResponses.js'
 import { createAlertController } from './alertController.js'
+import { createAlertQueue } from './alertQueue.js'
 import { createAlertRoutes } from './alertRoutes.js'
+import { createAlertsService } from './alertService.js'
 import { createDomainError } from './alertSeverity.js'
+import { createInMemoryAlertRepository } from './inMemoryAlertRepository.js'
 
 /**
  * Executa `console.assert` e lança erro caso a asserção falhe,
@@ -22,10 +25,36 @@ function assert(condition, message) {
 }
 
 /**
- * Cria um serviço stub controlado para testar o contrato HTTP das rotas de alertas
- * sem depender do merge de outras PRs.
+ * Cria um servidor Express efêmero para testar as rotas de alertas via HTTP.
+ *
+ * @param {object} alertsService
  */
-function createAlertsServiceStub() {
+async function startTestServer(alertsService) {
+  const alertController = createAlertController({ alertsService })
+  const alertRoutes = createAlertRoutes({ alertController })
+
+  const app = express()
+  app.use(express.json())
+  app.use('/api/alerts', alertRoutes)
+  app.use(apiNotFoundHandler)
+  app.use(apiErrorHandler)
+
+  const server = await new Promise((resolve) => {
+    const instance = app.listen(0, '127.0.0.1', () => resolve(instance))
+  })
+
+  const address = server.address()
+  return {
+    baseUrl: `http://127.0.0.1:${address.port}/api/alerts`,
+    close: () => new Promise((resolve) => server.close(resolve)),
+  }
+}
+
+/**
+ * Cria um serviço stub apenas para operações ainda pendentes de merge da PR #18
+ * (`peekNextAlert` e `reviewAlert`), mantendo os testes de revisão e fila.
+ */
+function createReviewFlowStub() {
   const alerts = [
     {
       id: 'ALT-001',
@@ -41,16 +70,11 @@ function createAlertsServiceStub() {
   let nextPending = alerts[0]
 
   return {
-    lastListParams: null,
-    async listAlerts(params) {
-      this.lastListParams = params
+    async listAlerts() {
       return alerts
     },
     async peekNextAlert() {
       return nextPending
-    },
-    setNextPending(value) {
-      nextPending = value
     },
     async getAlert({ alertId }) {
       const found = alerts.find((item) => item.id === alertId)
@@ -89,118 +113,216 @@ function createAlertsServiceStub() {
 }
 
 /**
- * Executa testes HTTP das rotas de alertas cobrindo envelopes `{ data }` / `{ error }`
- * e códigos `200`, `400`, `404` e `409`.
+ * Executa testes HTTP com o serviço real de `develop` (filtros, ordenação,
+ * detalhe, erro 500 sem vazamento) e com o fluxo de revisão/fila.
  */
 async function runAlertRoutesTests() {
-  const alertsService = createAlertsServiceStub()
-  const alertController = createAlertController({ alertsService })
-  const alertRoutes = createAlertRoutes({ alertController })
-
-  const app = express()
-  app.use(express.json())
-  app.use('/api/alerts', alertRoutes)
-  app.use(apiNotFoundHandler)
-  app.use(apiErrorHandler)
-
-  const server = await new Promise((resolve) => {
-    const instance = app.listen(0, '127.0.0.1', () => resolve(instance))
+  // Parte 1: Testes HTTP usando o serviço real + alertQueue + alertFilters
+  const realRepository = createInMemoryAlertRepository()
+  const realQueue = createAlertQueue()
+  const realService = createAlertsService({
+    alertRepository: realRepository,
+    alertQueue: realQueue,
   })
 
+  await realService.createAlert({
+    id: 'ALT-101',
+    policyCode: 'R04',
+    subjectId: 'SUP-002',
+    subjectName: 'CloudSec',
+    title: 'Risco indireto na cadeia',
+    description: 'Caminho identificado via DFS.',
+    evidenceIds: ['EVT-101'],
+  })
+  await realService.createAlert({
+    id: 'ALT-102',
+    policyCode: 'R02',
+    subjectId: 'PO-1042',
+    subjectName: 'Licenças Cloud',
+    title: 'Tentativa de autoaprovação',
+    evidenceIds: ['EVT-102'],
+  })
+  await realService.createAlert({
+    id: 'ALT-103',
+    policyCode: 'R01',
+    subjectId: 'PO-1043',
+    subjectName: 'Hardware',
+    title: 'Valor alterado pós-aprovação',
+  })
+
+  const realServer = await startTestServer(realService)
   try {
-    const address = server.address()
-    const baseUrl = `http://127.0.0.1:${address.port}/api/alerts`
-
-    // 1. GET /api/alerts com filtros e ordenação na query
-    const listResponse = await fetch(
-      `${baseUrl}?policyCode=R02&evidenceAvailable=true&sort=severity:desc,createdAt:asc`,
-    )
-    const listPayload = await listResponse.json()
-    assert(listResponse.status === 200, 'GET /api/alerts must return 200')
+    // 1.1 Ordenação real por severidade decrescente
+    const sortedRes = await fetch(`${realServer.baseUrl}?sort=severity:desc`)
+    const sortedPayload = await sortedRes.json()
     assert(
-      Array.isArray(listPayload.data) && listPayload.data.length === 1,
-      'GET /api/alerts must return { data: [...] } envelope',
+      sortedRes.status === 200,
+      'GET /api/alerts?sort=severity:desc -> 200',
     )
     assert(
-      alertsService.lastListParams?.filters?.evidenceAvailable === true &&
-        alertsService.lastListParams?.sort?.[0]?.field === 'severity',
-      'Controller must parse filters and sort from query string',
+      JSON.stringify(sortedPayload.data.map((item) => item.id)) ===
+        JSON.stringify(['ALT-102', 'ALT-103', 'ALT-101']),
+      'GET /api/alerts?sort=severity:desc must order critical -> high -> medium',
     )
 
-    // 2. GET /api/alerts com evidenceAvailable inválido -> 400 VALIDATION_ERROR
-    const badQueryResponse = await fetch(`${baseUrl}?evidenceAvailable=maybe`)
-    const badQueryPayload = await badQueryResponse.json()
-    assert(badQueryResponse.status === 400, 'Invalid query must return 400')
+    // 1.2 Direção de ordenação inválida -> 400 VALIDATION_ERROR
+    const invalidSortDirRes = await fetch(
+      `${realServer.baseUrl}?sort=createdAt:wrong`,
+    )
+    const invalidSortDirPayload = await invalidSortDirRes.json()
     assert(
-      badQueryPayload.error?.code === 'VALIDATION_ERROR',
-      'Invalid query must return VALIDATION_ERROR envelope',
+      invalidSortDirRes.status === 400 &&
+        invalidSortDirPayload.error?.code === 'VALIDATION_ERROR',
+      'sort=createdAt:wrong must return 400 VALIDATION_ERROR',
     )
 
-    const badSortResponse = await fetch(`${baseUrl}?sort=:desc`)
-    const badSortPayload = await badSortResponse.json()
+    // 1.3 Filtros combinados: search + evidenceAvailable
+    const searchRes = await fetch(
+      `${realServer.baseUrl}?search=dfs&evidenceAvailable=true`,
+    )
+    const searchPayload = await searchRes.json()
     assert(
-      badSortResponse.status === 400 &&
+      searchRes.status === 200 &&
+        searchPayload.data.length === 1 &&
+        searchPayload.data[0].id === 'ALT-101',
+      'search + evidenceAvailable must filter matching alerts',
+    )
+
+    // 1.4 Múltiplos valores de policyCode
+    const multiPolicyRes = await fetch(
+      `${realServer.baseUrl}?policyCode=R01&policyCode=R03&policyCode=R02`,
+    )
+    const multiPolicyPayload = await multiPolicyRes.json()
+    assert(
+      multiPolicyRes.status === 200 &&
+        JSON.stringify(multiPolicyPayload.data.map((item) => item.id)) ===
+          JSON.stringify(['ALT-102', 'ALT-103']),
+      'Multiple policyCode query values must return all matching alerts',
+    )
+
+    // 1.5 GET /api/alerts/:alertId -> 200 e 404 com serviço real
+    const detailRes = await fetch(`${realServer.baseUrl}/ALT-102`)
+    const detailPayload = await detailRes.json()
+    assert(
+      detailRes.status === 200 && detailPayload.data?.id === 'ALT-102',
+      'GET /api/alerts/:id must return alert from real service',
+    )
+
+    const notFoundRes = await fetch(`${realServer.baseUrl}/ALT-999`)
+    const notFoundPayload = await notFoundRes.json()
+    assert(
+      notFoundRes.status === 404 && notFoundPayload.error?.code === 'NOT_FOUND',
+      'Unknown alert ID must return 404 NOT_FOUND',
+    )
+
+    // 1.6 Preservação da ordem FIFO após filtros/ordenações visuais
+    assert(
+      JSON.stringify(realQueue.toArray()) ===
+        JSON.stringify(['ALT-101', 'ALT-102', 'ALT-103']),
+      'HTTP filtering and sorting must never alter FIFO queue order',
+    )
+  } finally {
+    await realServer.close()
+  }
+
+  // Parte 2: Erro 500 de persistência não deve vazar mensagem interna
+  const failingServer = await startTestServer({
+    async listAlerts() {
+      throw createDomainError(
+        'PERSISTENCE_ERROR',
+        'pg connection refused at 10.0.0.5:5432 secret_schema',
+      )
+    },
+    async peekNextAlert() {
+      return null
+    },
+    async getAlert() {
+      return null
+    },
+    async reviewAlert() {
+      return null
+    },
+  })
+  try {
+    const error500Res = await fetch(failingServer.baseUrl)
+    const error500Payload = await error500Res.json()
+    assert(
+      error500Res.status === 500 &&
+        error500Payload.error?.code === 'PERSISTENCE_ERROR',
+      'PERSISTENCE_ERROR must return HTTP 500',
+    )
+    assert(
+      !error500Payload.error?.message?.includes('10.0.0.5') &&
+        !error500Payload.error?.message?.includes('secret_schema'),
+      'HTTP 500 must not expose internal infrastructure details',
+    )
+  } finally {
+    await failingServer.close()
+  }
+
+  // Parte 3: Testes HTTP de /next e /reviews
+  const reviewServer = await startTestServer(createReviewFlowStub())
+  try {
+    const badQueryRes = await fetch(
+      `${reviewServer.baseUrl}?evidenceAvailable=maybe`,
+    )
+    const badQueryPayload = await badQueryRes.json()
+    assert(
+      badQueryRes.status === 400 &&
+        badQueryPayload.error?.code === 'VALIDATION_ERROR',
+      'Invalid evidenceAvailable query must return 400 VALIDATION_ERROR',
+    )
+
+    const badSortRes = await fetch(`${reviewServer.baseUrl}?sort=:desc`)
+    const badSortPayload = await badSortRes.json()
+    assert(
+      badSortRes.status === 400 &&
         badSortPayload.error?.code === 'VALIDATION_ERROR',
       'Malformed sort query must return 400 VALIDATION_ERROR',
     )
 
-    // 3. GET /api/alerts/next -> 200
-    const nextResponse = await fetch(`${baseUrl}/next`)
-    const nextPayload = await nextResponse.json()
-    assert(nextResponse.status === 200, 'GET /api/alerts/next must return 200')
+    const nextRes = await fetch(`${reviewServer.baseUrl}/next`)
+    const nextPayload = await nextRes.json()
     assert(
-      nextPayload.data?.id === 'ALT-001',
+      nextRes.status === 200 && nextPayload.data?.id === 'ALT-001',
       'GET /api/alerts/next must return head alert',
     )
 
-    // 4. GET /api/alerts/:alertId -> 200 e 404
-    const detailResponse = await fetch(`${baseUrl}/ALT-001`)
-    const detailPayload = await detailResponse.json()
-    assert(detailResponse.status === 200, 'GET /api/alerts/:id must return 200')
-    assert(
-      detailPayload.data?.id === 'ALT-001',
-      'GET /api/alerts/:id must return matching alert',
+    const invalidReviewRes = await fetch(
+      `${reviewServer.baseUrl}/ALT-001/reviews`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId: 'USR-019', justification: '   ' }),
+      },
     )
-
-    const notFoundResponse = await fetch(`${baseUrl}/ALT-999`)
-    const notFoundPayload = await notFoundResponse.json()
+    const invalidReviewPayload = await invalidReviewRes.json()
     assert(
-      notFoundResponse.status === 404 &&
-        notFoundPayload.error?.code === 'NOT_FOUND',
-      'Unknown alert ID must return 404 NOT_FOUND',
-    )
-
-    // 5. POST /api/alerts/:alertId/reviews -> 400, 200, 409
-    const invalidReviewResponse = await fetch(`${baseUrl}/ALT-001/reviews`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ actorId: 'USR-019', justification: '   ' }),
-    })
-    const invalidReviewPayload = await invalidReviewResponse.json()
-    assert(
-      invalidReviewResponse.status === 400 &&
+      invalidReviewRes.status === 400 &&
         invalidReviewPayload.error?.code === 'VALIDATION_ERROR',
       'Empty justification review must return 400 VALIDATION_ERROR',
     )
 
-    const validReviewResponse = await fetch(`${baseUrl}/ALT-001/reviews`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        actorId: 'USR-019',
-        decision: 'rejected',
-        justification: 'Bloqueio confirmado em trilha.',
-      }),
-    })
-    const validReviewPayload = await validReviewResponse.json()
+    const validReviewRes = await fetch(
+      `${reviewServer.baseUrl}/ALT-001/reviews`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          actorId: 'USR-019',
+          decision: 'rejected',
+          justification: 'Bloqueio confirmado em trilha.',
+        }),
+      },
+    )
+    const validReviewPayload = await validReviewRes.json()
     assert(
-      validReviewResponse.status === 200 &&
+      validReviewRes.status === 200 &&
         validReviewPayload.data?.alert?.status === 'Reviewed',
       'Valid review must return 200 with updated alert',
     )
 
-    // 6. Segunda revisão no mesmo alerta -> 409 CONFLICT
-    const conflictResponse = await fetch(`${baseUrl}/ALT-001/reviews`, {
+    const conflictRes = await fetch(`${reviewServer.baseUrl}/ALT-001/reviews`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -208,23 +330,21 @@ async function runAlertRoutesTests() {
         justification: 'Tentativa duplicada.',
       }),
     })
-    const conflictPayload = await conflictResponse.json()
+    const conflictPayload = await conflictRes.json()
     assert(
-      conflictResponse.status === 409 &&
-        conflictPayload.error?.code === 'CONFLICT',
+      conflictRes.status === 409 && conflictPayload.error?.code === 'CONFLICT',
       'Duplicate review must return 409 CONFLICT',
     )
 
-    // 7. GET /api/alerts/next com fila vazia -> 404 NOT_FOUND
-    const emptyNextResponse = await fetch(`${baseUrl}/next`)
-    const emptyNextPayload = await emptyNextResponse.json()
+    const emptyNextRes = await fetch(`${reviewServer.baseUrl}/next`)
+    const emptyNextPayload = await emptyNextRes.json()
     assert(
-      emptyNextResponse.status === 404 &&
+      emptyNextRes.status === 404 &&
         emptyNextPayload.error?.code === 'NOT_FOUND',
       'Empty FIFO queue on /next must return 404 NOT_FOUND',
     )
   } finally {
-    await new Promise((resolve) => server.close(resolve))
+    await reviewServer.close()
   }
 }
 
