@@ -1,14 +1,14 @@
 # Modelo de dados do AuditTrace
 
-**Status:** conciliação documental. “Schema existente na PR #2” descreve o SQL entregue, ainda com identificadores portugueses. “Modelagem alvo proposta” descreve a nomenclatura inglesa acordada; ela não está aplicada e seus ajustes serão realizados pela integrante responsável. Este documento não é migration.
+**Status:** descreve o schema inglês `snake_case` aplicado pelas migrations 1–4, incluindo `purchase_approvals`, `security_assessments`, `suppliers.criticality`, campos de revisão/FIFO em `alerts`, integridade da cadeia em `audit_events` e RLS restritiva (`backend_only_deny_clients`). A estrutura da PR #2 abaixo é o schema de origem da migração, não o schema atual. O schema completo está em [database/schema.sql](../database/schema.sql), o seed em [database/seed.sql](../database/seed.sql), e a inicialização/atualização está em [banco-de-dados.md](./banco-de-dados.md). Decisões de negócio listadas ao final seguem pendentes de alinhamento.
 
 ## Convenções conciliadas
 
-- O schema atual da PR #2 mantém os nomes e identificadores portugueses descritos abaixo. O modelo PostgreSQL alvo usa tabelas e colunas em inglês `snake_case`, sem trocar os identificadores textuais de negócio (`USR-018`, `SUP-001`, `PO-1042`, `EVT-410` etc.); `supplier_dependencies.id` pode permanecer `bigint identity` conforme definição final do schema.
-- A API e o código usam nomes em inglês e IDs como strings. Enquanto o schema existente não for ajustado, repositories fazem o mapeamento temporário entre colunas portuguesas e contratos da aplicação; no modelo alvo, continuam isolando persistência e domínio.
+- O schema em inglês `snake_case` preserva os identificadores textuais de negócio (`USR-018`, `SUP-001`, `PO-1042`, `EVT-410` etc.); `supplier_dependencies.id`, `audit_events.sequence_number` e `alerts.queue_position` usam `bigint generated always as identity`.
+- A API e o código usam nomes em inglês e IDs como strings. Repositories isolam persistência e domínio.
 - O valor monetário permanece `numeric(12,2)` no PostgreSQL. A API expõe `amountCents` como inteiro. Converter por representação decimal exata no repository, evitando cálculos monetários com ponto flutuante.
-- Datas persistidas usam os tipos atuais do schema, com `timestamptz` para eventos/instantes e `date` para `ultima_verificacao`.
-- Estados permitidos e checks sugeridos abaixo são propostas. Não se deve impor checks que rejeitem linhas atuais do seed sem antes alinhar os valores e atualizar fixtures em mudança aprovada.
+- Datas persistidas usam `timestamptz` para eventos/instantes/revisões e `date` para `last_verified_at`.
+- Os `CHECK` constraints de estados, severidade e criticidade adotam valores normalizados em `snake_case` inglês alinhados com o seed atualizado.
 
 ## Estrutura existente na PR #2
 
@@ -23,121 +23,88 @@
 | `alertas`: `id`, `regra_codigo`, `assunto_id`, `assunto_nome`, `titulo`, `descricao`, `evidencia_disponivel`, `severidade`, `status`, `decisao`, `justificativa_decisao`, `criado_em`      | `id text` PK; `regra_codigo text NOT NULL` FK; `assunto_id text NOT NULL`; título e severidade `text NOT NULL`; `evidencia_disponivel boolean NOT NULL DEFAULT false`; status `text NOT NULL DEFAULT 'Open'`; `criado_em timestamptz NOT NULL DEFAULT now()`; demais campos nullable.  | O assunto é referência polimórfica sem FK. Estados/severidade são livres.                                                                 |
 | `evidencias`: `id`, `alerta_id`, `evento_auditoria_id`, `titulo`, `referencia_externa`, `criado_em`                                                                                        | `id text` PK; FKs text nullable para alerta e evento; `titulo text NOT NULL`; referência externa text nullable; data `timestamptz NOT NULL DEFAULT now()`.                                                                                                                             | Entidade própria. O seed associa linhas tanto a um alerta quanto a um evento; não impor exclusividade entre os dois vínculos sem decisão. |
 
-O schema aplica RLS às oito tabelas e cria `dev_acesso_total` para `anon` e `authenticated`, com leitura/escrita amplas. A PR marca essa política como exclusiva de desenvolvimento, mas o SQL não limita o ambiente. Ela precisa ser substituída antes de usar o projeto Supabase compartilhado ou qualquer dado que não seja descartável. O trigger append-only de eventos deve ser preservado.
+No schema de origem da PR #2, RLS era aplicada às oito tabelas com `dev_acesso_total` para `anon` e `authenticated`. A migração atual remove essa política e aplica `backend_only_deny_clients` às dez tabelas. O trigger append-only de eventos também é preservado e reforçado na tabela renomeada.
 
-O seed existente contém dois usuários, quatro políticas, dois fornecedores, uma dependência, uma compra, três eventos encadeados, um alerta e três evidências. Os valores identificados como provisórios no seed não são decisões de negócio. A narrativa atual do seed para R03/R04 e a sequência de R01 não cobre integralmente as regras confirmadas; ver pendências ao final.
+O seed de origem da PR #2 contém dois usuários, quatro políticas, dois fornecedores, uma dependência, uma compra, três eventos encadeados, um alerta e três evidências. Os valores identificados como provisórios no seed não são decisões de negócio. A narrativa do seed para R03/R04 e a sequência de R01 não cobre integralmente as regras confirmadas; ver pendências ao final.
 
 O protótipo atual do Figma é um rascunho e não define requisitos ou dados definitivos. Os dados fictícios do seed devem representar os gatilhos e efeitos de R01–R04, independentemente de mudanças no protótipo. A atualização do seed é responsabilidade da integrante responsável pelo banco, não desta documentação.
 
-## Modelagem alvo proposta (não aplicada)
+## Schema aplicado pela PR #13
 
-O modelo alvo usa os dez nomes acordados abaixo. O mapeamento identifica as tabelas existentes equivalentes; os nomes em inglês e as colunas em inglês ainda precisam ser aplicados ao schema pela integrante responsável. Os dois históricos novos complementam o que falta às regras. Campos e estados marcados como pendentes dependem de aprovação.
+O schema aplicado usa os dez nomes em inglês `snake_case`. As oito tabelas originais foram renomeadas e `purchase_approvals` e `security_assessments` foram criadas. As tabelas e campos abaixo correspondem ao SQL atual; regras de negócio ainda pendentes estão separadas no final deste documento.
 
-| Nome alvo               | Origem/estado                              | Descrição                                           |
-| ----------------------- | ------------------------------------------ | --------------------------------------------------- |
-| `users`                 | Mapeia `usuarios` existente                | Atores simulados.                                   |
-| `policies`              | Mapeia `politicas_grc` existente           | Catálogo R01–R04.                                   |
-| `suppliers`             | Mapeia `fornecedores` existente            | Dados e classificação proposta de criticidade.      |
-| `supplier_dependencies` | Mapeia `fornecedor_dependencias` existente | Arestas dirigidas usadas para construir o grafo JS. |
-| `purchase_orders`       | Mapeia `pedidos_compra` existente          | Compras; `amount` permanece `numeric(12,2)`.        |
-| `purchase_approvals`    | Nova tabela proposta                       | Histórico necessário a R01 e R02.                   |
-| `security_assessments`  | Nova tabela proposta                       | Histórico usado por R03.                            |
-| `audit_events`          | Mapeia `eventos_auditoria` existente       | Preserva o trigger append-only.                     |
-| `alerts`                | Mapeia `alertas` existente                 | Alertas e revisão.                                  |
-| `evidence`              | Mapeia `evidencias` existente              | Entidade própria de evidência.                      |
+| Tabela                  | Estado e finalidade                                                              |
+| ----------------------- | -------------------------------------------------------------------------------- |
+| `users`, `policies`     | Renomeadas de `usuarios` e `politicas_grc`; atores simulados e catálogo R01–R04. |
+| `suppliers`             | Renomeada de `fornecedores`; inclui criticidade, checklist e estado de revisão.  |
+| `supplier_dependencies` | Renomeada de `fornecedor_dependencias`; arestas dirigidas do grafo.              |
+| `purchase_orders`       | Renomeada de `pedidos_compra`; `amount numeric(12,2)` e estado de compra.        |
+| `purchase_approvals`    | Histórico de aprovação, com no máximo uma linha `valid` por compra.              |
+| `security_assessments`  | Histórico de avaliações de segurança de fornecedores.                            |
+| `audit_events`          | Renomeada de `eventos_auditoria`; sequência e encadeamento append-only.          |
+| `alerts`                | Renomeada de `alertas`; posição FIFO e metadados de revisão.                     |
+| `evidence`              | Renomeada de `evidencias`; evidência relacionada a alerta e/ou evento.           |
 
-Os IDs das entidades existentes continuam textuais após o ajuste de nomes. `supplier_dependencies.id` pode permanecer numérico identity; a responsável pelo schema confirma esse detalhe. Não converter IDs de negócio para UUID.
+IDs de negócio permanecem `text`; `supplier_dependencies.id`, `audit_events.sequence_number` e `alerts.queue_position` são `bigint generated always as identity`.
 
-### Inclusão proposta em `suppliers`
+### Integridade e estados aplicados
 
-| Campo candidato | Tipo candidato | Restrição candidata                                                               | Finalidade                                        |
-| --------------- | -------------- | --------------------------------------------------------------------------------- | ------------------------------------------------- |
-| `criticality`   | `text`         | `NOT NULL` após classificação de dados existentes; `CHECK` com valores acordados. | Permitir que R03 selecione fornecedores críticos. |
+- `suppliers.review_status` aceita `pending`, `under_review`, `approved` e `flagged`; a Migration 4 define o default `pending`, compatível com o `CHECK` e com `database/schema.sql`.
+- `suppliers.criticality`, `purchase_orders.status`, `alerts.severity`, `alerts.status`, `alerts.decision` e estados de aprovação/avaliação têm os `CHECK` constraints descritos no schema.
+- `purchase_orders.amount` e `purchase_approvals.approved_amount` aceitam valores `>= 0`; a validação atual do backend de Compras exige valor estritamente positivo, portanto a aceitação de zero ainda requer alinhamento.
+- Arestas duplicadas do mesmo tipo, auto-dependências, vínculos de evidência vazios, múltiplas aprovações válidas para a mesma compra e raízes múltiplas na cadeia de auditoria são bloqueados por constraints/índices.
+- `alerts.queue_position`, `alerts.reviewed_by`, `alerts.reviewed_at` e `audit_events.sequence_number` estão aplicados. A ordem FIFO exclui `reviewed`; a elegibilidade de `in_review` segue pendente de alinhamento com a feature de Alertas.
+- RLS restritiva `backend_only_deny_clients` está habilitada nas dez tabelas; a função do trigger de auditoria usa `search_path = ''`.
 
-A equipe deve definir os valores e a regra de classificação antes de definir default/backfill. Não inferir criticidade a partir de país, categoria ou checklist.
+### Semânticas que continuam pendentes
 
-### Tabela proposta `purchase_approvals`
+- Confirmar com Alertas os estados `open`/`in_review`, a ausência de `subject_type` e os valores/efeitos de `alerts.decision`, em especial `resolved`.
+- Confirmar com Fornecedores os estados de `review_status` (a implementação da feature usa `Reviewed`, diferente dos valores aceitos pelo banco).
+- Confirmar com Compras o estado `rejected`, a aceitação de valor zero e se `purchase_orders.approver_id` será mantido como referência à aprovação vigente.
+- Confirmar com os mantenedores o escopo global da raiz única em `audit_events_single_root_idx`; o schema atual implementa uma cadeia global.
+- Permanecem pendentes os critérios de classificação/validade de avaliação R03 e a direção e semântica de risco R04.
 
-| Campo candidato     | Tipo candidato  | Chave/restrição candidata                            | Finalidade                                                 |
-| ------------------- | --------------- | ---------------------------------------------------- | ---------------------------------------------------------- |
-| `id`                | `text`          | PK                                                   | Preservar padrão de identificadores textuais.              |
-| `purchase_order_id` | `text`          | `NOT NULL`, FK → `purchase_orders.id`                | Compra aprovada.                                           |
-| `approver_id`       | `text`          | `NOT NULL`, FK → `users.id`                          | Ator simulado aprovador.                                   |
-| `approved_amount`   | `numeric(12,2)` | `NOT NULL`, não negativo, se valor zero for aceito   | Valor ao qual a decisão se aplica; base para detectar R01. |
-| `status`            | `text`          | `NOT NULL`, `CHECK` proposto: `valid`, `invalidated` | Estado histórico da decisão.                               |
-| `created_at`        | `timestamptz`   | `NOT NULL DEFAULT now()`                             | Momento da aprovação.                                      |
-| `invalidated_at`    | `timestamptz`   | nullable                                             | Momento da invalidação por R01.                            |
+## Mapeamento do schema de origem da PR #2 para o schema aplicado
 
-Restrição proposta: índice único parcial em `purchase_order_id` para permitir no máximo uma aprovação `valid` por compra. R01 invalida a linha anterior e mantém o histórico; a nova aprovação cria outra linha. Não duplicar estado de histórico em `purchase_orders.approver_id`; decidir se o campo legado atual continua como projeção/compatibilidade ou deixa de ser usado pela aplicação.
+| Tabela de origem          | Tabela aplicada         | Colunas do schema aplicado                                                                                                                                                                                                 |
+| ------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `usuarios`                | `users`                 | `id`, `display_name`, `email`, `role`                                                                                                                                                                                      |
+| `politicas_grc`           | `policies`              | `code`, `name`, `control`, `applied_action`, `description`, `iso27001_reference`, `active`                                                                                                                                 |
+| `fornecedores`            | `suppliers`             | `id`, `name`, `category`, `country`, `legal_owner`, `review_status`, `criticality`, `check_legal_registration`, `check_tax_documentation`, `check_sanctions_screening`, `check_security_certification`, `last_verified_at` |
+| `fornecedor_dependencias` | `supplier_dependencies` | `id`, `supplier_id`, `related_supplier_id`, `relation_type`                                                                                                                                                                |
+| `pedidos_compra`          | `purchase_orders`       | `id`, `supplier_id`, `requester_id`, `approver_id`, `amount`, `description`, `business_justification`, `status`, `created_at`                                                                                              |
+| —                         | `purchase_approvals`    | `id`, `purchase_order_id`, `approver_id`, `approved_amount`, `status`, `created_at`, `invalidated_at`                                                                                                                      |
+| —                         | `security_assessments`  | `id`, `supplier_id`, `assessor_id`, `assessed_at`, `expires_at`, `result`, `evidence_data`, `created_at`                                                                                                                   |
+| `eventos_auditoria`       | `audit_events`          | `id`, `sequence_number`, `previous_event_id`, `entity_type`, `entity_id`, `event_type`, `actor_id`, `related_policy_code`, `correlation_id`, `details`, `evidence_data`, `created_at`                                      |
+| `alertas`                 | `alerts`                | `id`, `queue_position`, `policy_code`, `subject_id`, `subject_name`, `title`, `description`, `evidence_available`, `severity`, `status`, `decision`, `decision_justification`, `reviewed_by`, `reviewed_at`, `created_at`  |
+| `evidencias`              | `evidence`              | `id`, `alert_id`, `audit_event_id`, `title`, `external_reference`, `created_at`                                                                                                                                            |
 
-### Tabela proposta `security_assessments`
-
-| Campo candidato | Tipo candidato | Chave/restrição candidata                   | Finalidade                                      |
-| --------------- | -------------- | ------------------------------------------- | ----------------------------------------------- |
-| `id`            | `text`         | PK                                          | Preservar padrão textual.                       |
-| `supplier_id`   | `text`         | `NOT NULL`, FK → `suppliers.id`             | Fornecedor avaliado.                            |
-| `assessor_id`   | `text`         | FK → `users.id`, nulabilidade a decidir     | Ator simulado ou avaliação importada.           |
-| `assessed_at`   | `timestamptz`  | `NOT NULL`                                  | Instante da avaliação.                          |
-| `expires_at`    | `timestamptz`  | nulabilidade e regra a decidir              | Suporte à detecção de avaliação vencida em R03. |
-| `result`        | `text`         | valores/check dependem do processo aprovado | Resultado consultável, se necessário ao MVP.    |
-| `evidence_data` | `jsonb`        | nullable                                    | Evidência estruturada somente se aprovada.      |
-
-Uma avaliação conta como vencida quando `expires_at` antecede o instante da análise, mas a semântica de expiração nula, resultado e campos mínimos ainda precisa de aprovação. Manter avaliações anteriores para histórico; não sobrescrever a linha anterior.
-
-### Restrições de integridade sugeridas
-
-São melhorias para uma alteração futura do schema, não afirmações sobre o SQL atual:
-
-- `CHECK (amount >= 0)` em compra e `CHECK (approved_amount >= 0)` em aprovação, condicionado à decisão sobre zero.
-- `CHECK` para estados acordados nas compras, alertas, avaliação de fornecedor e aprovações. Os valores do seed (`Pending approval`, `Pending`, `Under review`, `Open`, `Next for review`) precisam ser reconciliados antes de ativar checks. Preferir conjunto pequeno que corresponda às transições do MVP; não inventar rejeição, cancelamento ou prioridade.
-- Unicidade em `(supplier_id, related_supplier_id, relation_type)` se a equipe confirmar que a mesma relação dirigida não pode ser duplicada. Manter arestas opostas distintas se a relação for dirigida.
-- Um `CHECK` em `evidence` exigindo pelo menos um entre `alert_id` e `audit_event_id`. O seed atual preenche ambos; exigir exatamente um seria incompatível com os dados existentes sem decisão e adaptação.
-- Verificação de coerência entre `alerts.evidence_available` e as linhas de `evidence`, ou derivação desse indicador. A tabela continua entidade própria; a equipe decide se mantém o booleano por compatibilidade.
-- Referências `subject_id` e `entity_id` são polimórficas e não podem ter FK simples. Validá-las pelo service/repository; adicionar um discriminador formal só se a equipe aprovar.
-- Índices em FKs e campos usados para listar alertas pendentes, eventos por entidade e dependências por fornecedor, com nomes/colunas definidos a partir das consultas implementadas.
-- Manter FKs de auditoria sem exclusão em cascata. Preservar o trigger existente que bloqueia `UPDATE`/`DELETE` em `eventos_auditoria`, aplicado à tabela alvo `audit_events`.
-
-## Mapeamento do schema existente para o modelo alvo
-
-| Tabela atual PR #2        | Tabela alvo             | Exemplos de colunas alvo                                                                                                                                                  |
-| ------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `usuarios`                | `users`                 | `id`, `display_name`, `email`, `role`                                                                                                                                     |
-| `politicas_grc`           | `policies`              | `code`, `name`, `control`, `applied_action`, `description`, `iso27001_reference`, `active`                                                                                |
-| `fornecedores`            | `suppliers`             | `id`, `name`, `category`, `country`, `legal_owner`, `review_status`, `criticality` (proposto)                                                                             |
-| `fornecedor_dependencias` | `supplier_dependencies` | `id`, `supplier_id`, `related_supplier_id`, `relation_type`                                                                                                               |
-| `pedidos_compra`          | `purchase_orders`       | `id`, `supplier_id`, `requester_id`, `approver_id`, `amount`, `description`, `business_justification`, `status`, `created_at`                                             |
-| —                         | `purchase_approvals`    | `id`, `purchase_order_id`, `approver_id`, `approved_amount`, `status`, `created_at`, `invalidated_at` (proposta)                                                          |
-| —                         | `security_assessments`  | `id`, `supplier_id`, `assessor_id`, `assessed_at`, `expires_at`, `result`, `evidence_data` (proposta)                                                                     |
-| `eventos_auditoria`       | `audit_events`          | `id`, `previous_event_id`, `entity_type`, `entity_id`, `event_type`, `actor_id`, `related_policy_code`, `correlation_id`, `details`, `evidence_data`, `created_at`        |
-| `alertas`                 | `alerts`                | `id`, `policy_code`, `subject_id`, `subject_name`, `title`, `description`, `evidence_available`, `severity`, `status`, `decision`, `decision_justification`, `created_at` |
-| `evidencias`              | `evidence`              | `id`, `alert_id`, `audit_event_id`, `title`, `external_reference`, `created_at`                                                                                           |
-
-Os repositories expõem objetos de aplicação em inglês e não deixam controllers/services dependerem de nomes de coluna nem respostas cruas do cliente Supabase. Enquanto a integrante responsável não ajustar o schema, o repository pode mapear os nomes atuais em português; o modelo persistido alvo e os contratos da aplicação usam a nomenclatura inglesa acima. A conversão monetária deve ser exata: API aceita inteiro seguro `amountCents`; repository transforma em decimal compatível com `numeric(12,2)` sem aritmética binária aproximada e converte de volta, validando que o banco não contém fração menor que um centavo.
+Os repositories expõem objetos de aplicação em inglês e não deixam controllers/services dependerem de nomes de coluna nem respostas cruas do cliente Supabase. O schema persistido atual usa os nomes ingleses acima. A conversão monetária deve ser exata: API aceita inteiro seguro `amountCents`; repository transforma em decimal compatível com `numeric(12,2)` sem aritmética binária aproximada e converte de volta, validando que o banco não contém fração menor que um centavo.
 
 ## Relacionamentos e R01–R04
 
-- `users` 1:N `purchase_orders`, `audit_events` e (proposta) aprovações/avaliações.
-- `suppliers` 1:N `purchase_orders` e (proposta) avaliações; fornecedores N:N por arestas dirigidas em `supplier_dependencies`.
-- `purchase_orders` 1:N (proposta) `purchase_approvals` e eventos relacionados.
+- `users` 1:N `purchase_orders`, `purchase_approvals`, `security_assessments` e `audit_events`.
+- `suppliers` 1:N `purchase_orders` e `security_assessments`; fornecedores N:N por arestas dirigidas em `supplier_dependencies`.
+- `purchase_orders` 1:N `purchase_approvals` e eventos relacionados.
 - `policies` 1:N `alerts` e eventos com regra relacionada.
 - `alerts` e `audit_events` 1:N `evidence`; uma evidência pode relacionar-se a ambos conforme linhas existentes.
 
 | Regra | Gatilho e efeito                                                                                                                                            | Dados/evidência                                                                                                                        |
 | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| R01   | Alterar `amount` de compra aprovada: invalidar aprovação válida, atualizar valor/status para exigir nova aprovação e gravar alerta e evento de auditoria.   | `purchase_orders.amount/status`, histórico em `purchase_approvals` (proposta), `alerts`, `audit_events` e `evidence` se aplicável.     |
+| R01   | Alterar `amount` de compra aprovada: invalidar aprovação válida, atualizar valor/status para exigir nova aprovação e gravar alerta e evento de auditoria.   | `purchase_orders.amount/status`, histórico em `purchase_approvals`, `alerts`, `audit_events` e `evidence` se aplicável.                |
 | R02   | Solicitante tenta aprovar a própria compra: bloquear, manter pendente e persistir alerta e evento antes da resposta HTTP `409`; não criar aprovação válida. | `purchase_orders.requester_id`, ator comparado no service, `alerts`, `audit_events` e evidência associada.                             |
-| R03   | Hipótese inicial: fornecedor crítico sem avaliação atual (ausente ou vencida) gera alerta consultivo; suficiência/validade detalhadas seguem pendentes.     | `suppliers.criticality` (proposta), histórico em `security_assessments` (proposta), `alerts` e `evidence`.                             |
+| R03   | Hipótese inicial: fornecedor crítico sem avaliação atual (ausente ou vencida) gera alerta consultivo; suficiência/validade detalhadas seguem pendentes.     | `suppliers.criticality`, histórico em `security_assessments`, `alerts` e `evidence`.                                                   |
 | R04   | Identificar risco indireto em dependências com DFS recursiva e tratamento de ciclos; critérios e semântica da relação seguem pendentes.                     | `supplier_dependencies` como entrada do grafo JS; `Map`/`Set`, DFS recursiva; caminho de evidência por fornecedor em alerta/evidência. |
 
 ## Decisões ainda pendentes
 
-1. Valores de `suppliers.criticality`, critério de classificação e migração dos fornecedores já existentes.
-2. Campos e estados finais de `purchase_approvals`, inclusive zero, validade única e transições após reaprovação.
+1. Critérios de classificação de `suppliers.criticality`, apesar dos valores permitidos e default já aplicados.
+2. Regras de negócio de `purchase_approvals`, inclusive aceitação de valor zero e transições após reaprovação.
 3. Campos mínimos, resultado, avaliador e semântica de `expires_at` em `security_assessments`.
-4. Estados permitidos compatíveis com registros do seed; decidir se valores armazenados serão normalizados ou mapeados pelo repository.
-5. Se `purchase_orders.approver_id` continuará como compatibilidade/projeção após adotar histórico.
+4. Compatibilidade entre estados persistidos normalizados e valores usados pelos módulos, incluindo `suppliers.review_status`.
+5. Se `purchase_orders.approver_id` continuará como compatibilidade/projeção após adotar o histórico oficial de aprovações.
 6. Sentido e tipos de aresta de dependência, critério de risco R04 e política para evidências múltiplas.
-7. Escopo e ordenação da lista ligada persistida, significado de múltiplas raízes e como serializar append concorrente.
-8. Se `alerts.evidence_available` será derivado ou mantido; manter `evidence` como entidade própria.
-9. Política de exclusão/retenção, estados de revisão e campos de decisão do alerta, sem introduzir estados ainda não acordados.
+7. Escopo global da raiz única da lista ligada, ordenação e serialização de append concorrente.
+8. Se `alerts.evidence_available` será derivado ou mantido; `evidence` permanece entidade própria.
+9. Política de exclusão/retenção, elegibilidade da FIFO e semântica dos estados/decisões de alerta.
 10. Limite máximo de `amountCents`, aceitação de compra sem fornecedor e regra de valor zero.
