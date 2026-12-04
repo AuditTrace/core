@@ -134,7 +134,7 @@ Cada frente pode desenvolver contra mocks que respeitem essas interfaces. Integr
 2. Aprovar tabelas propostas `purchase_approvals` e `security_assessments`, seus campos, estados e cardinalidade do histórico.
 3. Definir estados permitidos existentes/propostos para compras, revisão de fornecedor, alerta, severidade e aprovação, compatíveis com seed e UI.
 4. Definir tipo/direção de `fornecedor_dependencias`, condição de risco R04 e caminho quando houver mais de uma evidência.
-5. Definir cadeia de auditoria global ou por entidade/compra, ordenação FIFO após reinício e coordenação de gravações concorrentes.
+5. Confirmar com a equipe a cadeia global definida no schema v2 da PR #13 (ainda não integrada a `develop`), a ordenação FIFO após reinício e a coordenação de gravações concorrentes. A feature de Auditoria segue provisoriamente a raiz global única do schema.
 6. Escolher transação por RPC Supabase ou conexão PostgreSQL explícita e política de permissões correspondente.
 7. Escolher como o backend carrega variáveis server-only em desenvolvimento; os templates de ambiente não carregam valores por si mesmos.
 8. Definir deduplicação/gatilhos de alertas, evidências canônicas (incluindo a tabela existente `evidencias`) e estados de revisão.

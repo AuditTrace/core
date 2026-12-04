@@ -28,7 +28,7 @@ As políticas simuladas são inspiradas em controles selecionados da ISO/IEC 270
 
 As regras ficam nas features responsáveis. `core` é reservado a contratos e mecanismos genuinamente compartilhados; não é um motor central de políticas. As estruturas e algoritmos acadêmicos são implementados em JavaScript, sem dependências de framework, e testados com `console.assert`:
 
-- **Lista ligada própria (sem classes):** armazena o histórico de eventos; o escopo e a ordenação (por pedido ou global) ainda precisam de alinhamento. `append` na cauda em $O(1)$ e leitura recursiva em $O(n)$.
+- **Lista ligada própria (sem classes):** armazena o histórico global de eventos em ordem de sequência, conforme o schema alvo da PR #13. `append` usa referência de cauda em $O(1)$ médio; busca por ID usa `Map` em $O(1)$ médio; percorrer/materializar o histórico custa $O(n)$.
 - **Fila FIFO:** organiza os alertas aguardando revisão ($O(1)$ para enfileirar e desenfileirar).
 - **Map e Set:** indexam pedidos, fornecedores e alertas por ID, além de garantir unicidade e controle de visitados ($O(1)$ médio).
 - **DFS recursiva:** percorre o grafo de dependências de fornecedores para identificar riscos indiretos e evitar ciclos ($O(V + E)$).

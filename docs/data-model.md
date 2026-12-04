@@ -2,6 +2,8 @@
 
 **Status:** conciliação documental. “Schema existente na PR #2” descreve o SQL entregue, ainda com identificadores portugueses. “Modelagem alvo proposta” descreve a nomenclatura inglesa acordada; ela não está aplicada e seus ajustes serão realizados pela integrante responsável. Este documento não é migration.
 
+O schema v2 na branch da PR #13 acrescenta `audit_events.sequence_number`, uma cadeia global com raiz única e a tabela `evidence` em inglês. Esses objetos ainda não estão em `develop`; a implementação de Auditoria desta branch depende da integração da PR #13 e segue esse formato provisoriamente, sujeito à confirmação da equipe sobre o escopo global.
+
 ## Convenções conciliadas
 
 - O schema atual da PR #2 mantém os nomes e identificadores portugueses descritos abaixo. O modelo PostgreSQL alvo usa tabelas e colunas em inglês `snake_case`, sem trocar os identificadores textuais de negócio (`USR-018`, `SUP-001`, `PO-1042`, `EVT-410` etc.); `supplier_dependencies.id` pode permanecer `bigint identity` conforme definição final do schema.
@@ -108,7 +110,7 @@ São melhorias para uma alteração futura do schema, não afirmações sobre o 
 | `pedidos_compra`          | `purchase_orders`       | `id`, `supplier_id`, `requester_id`, `approver_id`, `amount`, `description`, `business_justification`, `status`, `created_at`                                             |
 | —                         | `purchase_approvals`    | `id`, `purchase_order_id`, `approver_id`, `approved_amount`, `status`, `created_at`, `invalidated_at` (proposta)                                                          |
 | —                         | `security_assessments`  | `id`, `supplier_id`, `assessor_id`, `assessed_at`, `expires_at`, `result`, `evidence_data` (proposta)                                                                     |
-| `eventos_auditoria`       | `audit_events`          | `id`, `previous_event_id`, `entity_type`, `entity_id`, `event_type`, `actor_id`, `related_policy_code`, `correlation_id`, `details`, `evidence_data`, `created_at`        |
+| `eventos_auditoria`       | `audit_events`          | `id`, `sequence_number`, `previous_event_id`, `entity_type`, `entity_id`, `event_type`, `actor_id`, `related_policy_code`, `correlation_id`, `details`, `evidence_data`, `created_at` |
 | `alertas`                 | `alerts`                | `id`, `policy_code`, `subject_id`, `subject_name`, `title`, `description`, `evidence_available`, `severity`, `status`, `decision`, `decision_justification`, `created_at` |
 | `evidencias`              | `evidence`              | `id`, `alert_id`, `audit_event_id`, `title`, `external_reference`, `created_at`                                                                                           |
 
@@ -137,7 +139,7 @@ Os repositories expõem objetos de aplicação em inglês e não deixam controll
 4. Estados permitidos compatíveis com registros do seed; decidir se valores armazenados serão normalizados ou mapeados pelo repository.
 5. Se `purchase_orders.approver_id` continuará como compatibilidade/projeção após adotar histórico.
 6. Sentido e tipos de aresta de dependência, critério de risco R04 e política para evidências múltiplas.
-7. Escopo e ordenação da lista ligada persistida, significado de múltiplas raízes e como serializar append concorrente.
+7. Confirmar com a equipe o escopo global da cadeia definido no schema v2 da PR #13 e como serializar append concorrente; esta feature segue provisoriamente a raiz global única do schema.
 8. Se `alerts.evidence_available` será derivado ou mantido; manter `evidence` como entidade própria.
 9. Política de exclusão/retenção, estados de revisão e campos de decisão do alerta, sem introduzir estados ainda não acordados.
 10. Limite máximo de `amountCents`, aceitação de compra sem fornecedor e regra de valor zero.
