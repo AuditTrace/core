@@ -670,6 +670,202 @@ async function runAlertsCoreTests() {
     concurrentAudit.events.length === 1,
     'Concurrent review must generate only 1 audit event',
   )
+
+  // 13. Regressão: peekNextAlert concorrente durante auditoria pendente não remove da FIFO
+  function createDeferred() {
+    let resolve
+    let reject
+    const promise = new Promise((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    return { promise, resolve, reject }
+  }
+
+  const pendingAuditRepo = createInMemoryAlertRepository()
+  const pendingAuditQueue = createTestQueueStub()
+  const auditDeferred = createDeferred()
+  const pendingAuditService = createAlertsService({
+    alertRepository: pendingAuditRepo,
+    alertQueue: pendingAuditQueue,
+    auditWriter: {
+      appendAuditEvent() {
+        return auditDeferred.promise
+      },
+    },
+  })
+
+  await pendingAuditService.createAlert({
+    id: 'ALT-500',
+    policyCode: 'R02',
+    subjectId: 'PO-500',
+    title: 'Cabeça em revisão pendente de auditoria',
+  })
+  await pendingAuditService.createAlert({
+    id: 'ALT-501',
+    policyCode: 'R01',
+    subjectId: 'PO-501',
+    title: 'Segundo alerta pendente',
+  })
+
+  const pendingReviewPromise = pendingAuditService.reviewAlert({
+    alertId: 'ALT-500',
+    actorId: 'USR-019',
+    justification: 'Aguardando confirmação da auditoria.',
+  })
+
+  // Enquanto appendAuditEvent está pendente, peekNextAlert não pode desenfileirar ALT-500
+  const peekDuringAudit = await pendingAuditService.peekNextAlert()
+  assert(
+    peekDuringAudit?.id === 'ALT-500',
+    'peekNextAlert during pending audit must keep ALT-500 at head',
+  )
+  assert(
+    JSON.stringify(pendingAuditQueue.toArray()) ===
+      JSON.stringify(['ALT-500', 'ALT-501']),
+    'FIFO must not dequeue ALT-500 before audit confirmation',
+  )
+
+  // Se a auditoria falhar, ALT-500 volta para Open e preserva a posição #1 na FIFO
+  const simulatedAuditErr = new Error('Audit write failed')
+  simulatedAuditErr.code = 'PERSISTENCE_ERROR'
+  auditDeferred.reject(simulatedAuditErr)
+
+  let auditRejected = false
+  try {
+    await pendingReviewPromise
+  } catch (error) {
+    auditRejected = error.code === 'PERSISTENCE_ERROR'
+  }
+  assert(auditRejected, 'Pending review must propagate audit failure')
+  assert(
+    (await pendingAuditService.getAlert({ alertId: 'ALT-500' })).status ===
+      ALERT_STATUSES.OPEN,
+    'ALT-500 must roll back to Open after audit failure',
+  )
+  assert(
+    JSON.stringify(pendingAuditQueue.toArray()) ===
+      JSON.stringify(['ALT-500', 'ALT-501']),
+    'ALT-500 must remain at FIFO head after audit rollback',
+  )
+
+  // 14. Regressão: chamadas concorrentes de peekNextAlert não removem alerta ainda aberto
+  const raceRepo = createInMemoryAlertRepository()
+  const raceQueue = createTestQueueStub()
+  let holdFindById = false
+  const findHolders = []
+  const controlledRepo = {
+    save: raceRepo.save,
+    update: raceRepo.update,
+    findAll: raceRepo.findAll,
+    has: raceRepo.has,
+    async findById(id) {
+      if (holdFindById && id === 'ALT-600') {
+        const deferred = createDeferred()
+        findHolders.push(deferred)
+        await deferred.promise
+      }
+      return raceRepo.findById(id)
+    },
+  }
+  const raceService = createAlertsService({
+    alertRepository: controlledRepo,
+    alertQueue: raceQueue,
+    auditWriter: createTestAuditWriter(),
+  })
+
+  await raceService.createAlert({
+    id: 'ALT-600',
+    policyCode: 'R01',
+    subjectId: 'PO-600',
+    title: 'Alerta revisado fora da cabeça',
+  })
+  await raceService.createAlert({
+    id: 'ALT-601',
+    policyCode: 'R03',
+    subjectId: 'SUP-601',
+    title: 'Próximo alerta aberto',
+  })
+  await raceService.reviewAlert({
+    alertId: 'ALT-601',
+    actorId: 'USR-019',
+    justification: 'Revisão temporária',
+  })
+  // Reverte cenário para ALT-600 Reviewed na frente e ALT-601 Open atrás
+  await raceRepo.update('ALT-601', { status: ALERT_STATUSES.OPEN })
+  await raceRepo.update('ALT-600', { status: ALERT_STATUSES.REVIEWED })
+
+  holdFindById = true
+  const peekPromiseA = raceService.peekNextAlert()
+  const peekPromiseB = raceService.peekNextAlert()
+
+  // Aguarda ambas entrarem no findById('ALT-600')
+  while (findHolders.length < 2) {
+    await new Promise((resolve) => setTimeout(resolve, 1))
+  }
+  holdFindById = false
+  findHolders.forEach((holder) => holder.resolve())
+
+  const [peekResA, peekResB] = await Promise.all([peekPromiseA, peekPromiseB])
+  assert(
+    peekResA?.id === 'ALT-601' && peekResB?.id === 'ALT-601',
+    'Concurrent peekNextAlert calls must both resolve to open ALT-601',
+  )
+  assert(
+    JSON.stringify(raceQueue.toArray()) === JSON.stringify(['ALT-601']),
+    'Concurrent peekNextAlert must not dequeue open ALT-601',
+  )
+
+  // 15. Falha dupla (auditoria + rollback) preserva ambas as causas em error.cause
+  const doubleFailRepo = createInMemoryAlertRepository()
+  const doubleFailQueue = createTestQueueStub()
+  let updateCallCount = 0
+  const doubleFailService = createAlertsService({
+    alertRepository: {
+      save: doubleFailRepo.save,
+      findById: doubleFailRepo.findById,
+      findAll: doubleFailRepo.findAll,
+      has: doubleFailRepo.has,
+      async update(id, updates) {
+        updateCallCount += 1
+        if (updateCallCount === 2) {
+          throw new Error('Rollback DB failure')
+        }
+        return doubleFailRepo.update(id, updates)
+      },
+    },
+    alertQueue: doubleFailQueue,
+    auditWriter: {
+      async appendAuditEvent() {
+        const err = new Error('Primary audit failure')
+        err.code = 'PERSISTENCE_ERROR'
+        throw err
+      },
+    },
+  })
+  await doubleFailService.createAlert({
+    id: 'ALT-700',
+    policyCode: 'R01',
+    subjectId: 'PO-700',
+    title: 'Teste de falha dupla',
+  })
+
+  let preservedBothCauses = false
+  try {
+    await doubleFailService.reviewAlert({
+      alertId: 'ALT-700',
+      actorId: 'USR-019',
+      justification: 'Forçando falha dupla.',
+    })
+  } catch (error) {
+    preservedBothCauses =
+      error.cause?.auditError?.message === 'Primary audit failure' &&
+      error.cause?.rollbackError?.message === 'Rollback DB failure'
+  }
+  assert(
+    preservedBothCauses,
+    'Double failure must preserve both auditError and rollbackError in cause',
+  )
 }
 
 await runAlertsCoreTests()
