@@ -37,6 +37,10 @@
   --color-risk-high-bg: var(--risk-high-bg);
   --color-risk-critical: var(--risk-critical);
   --color-risk-critical-bg: var(--risk-critical-bg);
+  --color-data-low: var(--data-low);
+  --color-data-moderate: var(--data-moderate);
+  --color-data-high: var(--data-high);
+  --color-data-critical: var(--data-critical);
   --color-informative: var(--informative);
   --color-informative-bg: var(--informative-bg);
   --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
@@ -71,6 +75,10 @@
   --risk-high-bg: #fff0e5;
   --risk-critical: #b91c1c;
   --risk-critical-bg: #fdebec;
+  --data-low: #10b981;
+  --data-moderate: #eab308;
+  --data-high: #f97316;
+  --data-critical: #ef4444;
   --informative: #1d4ed8;
   --informative-bg: #eaf1ff;
 }
