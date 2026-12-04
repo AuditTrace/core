@@ -38,6 +38,50 @@ const SEVERITY_WEIGHT = {
   low: 1,
 }
 
+function isNonEmptyString(value) {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+/**
+ * Valida o contrato mínimo de um registro de alerta consumido pela interface,
+ * reutilizado tanto na listagem quanto no retorno da revisão.
+ */
+export function isValidAlertPayload(candidate) {
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+    return false
+  }
+
+  const hasRequiredStrings =
+    isNonEmptyString(candidate.id) &&
+    isNonEmptyString(candidate.policyCode) &&
+    isNonEmptyString(candidate.subjectId) &&
+    isNonEmptyString(candidate.title) &&
+    isNonEmptyString(candidate.severity) &&
+    isNonEmptyString(candidate.status)
+
+  if (!hasRequiredStrings) {
+    return false
+  }
+
+  if (candidate.evidenceIds !== undefined && candidate.evidenceIds !== null) {
+    if (
+      !Array.isArray(candidate.evidenceIds) ||
+      !candidate.evidenceIds.every(isNonEmptyString)
+    ) {
+      return false
+    }
+  }
+
+  return true
+}
+
+/**
+ * Valida que o retorno da listagem é um array de alertas válidos.
+ */
+export function isValidAlertListPayload(list) {
+  return Array.isArray(list) && list.every(isValidAlertPayload)
+}
+
 export function formatAlertDate(isoString) {
   if (!isoString) {
     return '—'

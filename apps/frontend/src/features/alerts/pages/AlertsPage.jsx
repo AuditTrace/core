@@ -46,20 +46,11 @@ import {
   STATUS_LABELS,
   applyVisualAlertFilters,
   formatAlertDate,
+  isValidAlertListPayload,
+  isValidAlertPayload,
 } from '../utils/alertPresentation'
 
 const VALID_TABS = new Set(['fila', 'todos', 'revisados'])
-
-function isValidAlertPayload(candidate) {
-  return (
-    Boolean(candidate) &&
-    typeof candidate === 'object' &&
-    !Array.isArray(candidate) &&
-    typeof candidate.id === 'string' &&
-    candidate.id.trim().length > 0 &&
-    typeof candidate.status === 'string'
-  )
-}
 
 function AlertsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -133,10 +124,12 @@ function AlertsPage() {
     }
 
     const listData = listResult.value
-    if (!Array.isArray(listData)) {
+    if (!isValidAlertListPayload(listData)) {
       setAlerts([])
       setApiHeadAlertId(null)
-      setErrorMessage('Formato de resposta inválido ao listar os alertas.')
+      setErrorMessage(
+        'A API retornou registros de alerta inválidos ou incompletos.',
+      )
       setLoading(false)
       return
     }
@@ -301,7 +294,7 @@ function AlertsPage() {
           ? result.alert
           : result
 
-      if (!isValidAlertPayload(updatedAlert)) {
+      if (!isValidAlertPayload(updatedAlert) || updatedAlert.id !== alertId) {
         throw new Error(
           'A API retornou uma resposta incompatível ao registrar a revisão.',
         )
@@ -310,15 +303,31 @@ function AlertsPage() {
       setAlerts((prev) =>
         prev.map((item) => (item.id === alertId ? updatedAlert : item)),
       )
+      setReviewAlertTarget(null)
+
+      requestAbortRef.current?.abort()
+      const nextController = new AbortController()
+      requestAbortRef.current = nextController
+      requestIdRef.current += 1
+      const currentNextRequestId = requestIdRef.current
 
       try {
-        const nextHead = await apiClient.get('/alerts/next')
+        const nextHead = await apiClient.get('/alerts/next', {
+          signal: nextController.signal,
+        })
+        if (currentNextRequestId !== requestIdRef.current) {
+          return
+        }
         setApiHeadAlertId(isValidAlertPayload(nextHead) ? nextHead.id : null)
-      } catch {
+      } catch (nextError) {
+        if (
+          currentNextRequestId !== requestIdRef.current ||
+          nextError?.code === 'REQUEST_ABORTED'
+        ) {
+          return
+        }
         setApiHeadAlertId(null)
       }
-
-      setReviewAlertTarget(null)
     } catch (error) {
       setReviewError(
         error?.message || 'Não foi possível registrar a revisão do alerta.',
@@ -604,6 +613,17 @@ function AlertsPage() {
                 </Button>
               )}
             </div>
+
+            {['fila', 'todos', 'revisados']
+              .filter((tab) => tab !== activeTab)
+              .map((inactiveTab) => (
+                <TabsContent
+                  key={inactiveTab}
+                  value={inactiveTab}
+                  forceMount
+                  className="hidden"
+                />
+              ))}
 
             <TabsContent value={activeTab} className="mt-0 space-y-4">
               {loading && <LoadingState label="Carregando alertas" rows={3} />}
