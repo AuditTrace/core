@@ -1,8 +1,18 @@
 import { createApiError, sendSuccess } from '../../shared/http/apiResponses.js'
+import { filterAlerts, queryAlerts } from './alertFilters.js'
+
+const SAFE_DOMAIN_ERROR_CODES = new Set([
+  'VALIDATION_ERROR',
+  'INVALID_JSON',
+  'NOT_FOUND',
+  'CONFLICT',
+  'SELF_APPROVAL_FORBIDDEN',
+])
 
 /**
- * Converte erros de domínio (`VALIDATION_ERROR`, `NOT_FOUND`, `CONFLICT`, etc.)
- * para erros HTTP padronizados do `apiResponses.js`.
+ * Converte erros de domínio para erros HTTP padronizados de `apiResponses.js`,
+ * preservando mensagens apenas de erros de domínio esperados e ocultando
+ * detalhes internos em erros 500/503.
  *
  * @param {unknown} error
  * @returns {Error}
@@ -13,7 +23,25 @@ function mapDomainError(error) {
   }
 
   if (typeof error?.code === 'string') {
-    return createApiError(error.code, error.message)
+    if (SAFE_DOMAIN_ERROR_CODES.has(error.code)) {
+      return createApiError(error.code, error.message)
+    }
+
+    if (error.code === 'SUPABASE_UNAVAILABLE') {
+      return createApiError(
+        'SUPABASE_UNAVAILABLE',
+        'Service temporarily unavailable.',
+      )
+    }
+
+    if (error.code === 'PERSISTENCE_ERROR') {
+      return createApiError(
+        'PERSISTENCE_ERROR',
+        'Unable to process persistence operation.',
+      )
+    }
+
+    return createApiError('INTERNAL_ERROR', 'Internal server error.')
   }
 
   return error
@@ -81,7 +109,7 @@ function parseSortQuery(rawSort) {
  * Extrai filtros e ordenação visual da query HTTP sem alterar a fila FIFO.
  *
  * @param {Record<string, unknown>} query
- * @returns {{ filters: object, sort?: Array<{ field: string, direction: string }> }}
+ * @returns {{ filters?: object, sort?: Array<{ field: string, direction: string }> }}
  */
 function parseListQuery(query = {}) {
   const filters = {}
@@ -116,7 +144,8 @@ function parseListQuery(query = {}) {
 
 /**
  * Cria o controller HTTP da feature `alerts`.
- * Não contém regras de negócio; apenas traduz HTTP <-> serviço de alertas.
+ * Não contém regras de negócio; traduz HTTP <-> serviço de alertas e aplica
+ * filtragem/ordenação visual via `alertFilters.js` sem alterar a fila FIFO.
  *
  * @param {{
  *   alertsService: {
@@ -140,8 +169,11 @@ export function createAlertController({ alertsService }) {
   async function listAlerts(request, response, next) {
     try {
       const { filters, sort } = parseListQuery(request.query)
-      const alerts = await alertsService.listAlerts({ filters, sort })
-      return sendSuccess(response, alerts)
+      const alerts = await alertsService.listAlerts()
+      const result = sort
+        ? queryAlerts(alerts, { filters, sort })
+        : filterAlerts(alerts, filters)
+      return sendSuccess(response, result)
     } catch (error) {
       return next(mapDomainError(error))
     }
