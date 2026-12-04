@@ -1,22 +1,30 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { test } from 'node:test'
+import { setImmediate } from 'node:timers/promises'
 import { createApp } from './app.js'
 import {
   createAlertQueue,
   createInMemoryAlertRepository,
 } from './features/alerts/index.js'
 import { createInMemoryAuditRepository } from './features/audit/index.js'
+import { createSupplierRepository } from './features/suppliers/index.js'
 
-async function startApi(t, options) {
+async function startApi(t, options, onRequest) {
   const server = createApp(options).listen(0, '127.0.0.1')
   t.after(() => new Promise((resolve) => server.close(resolve)))
+  if (onRequest) server.prependListener('request', onRequest)
   await once(server, 'listening')
   const base = `http://127.0.0.1:${server.address().port}/api`
 
-  return async function request(path, status = 200, { method, body } = {}) {
+  return async function request(
+    path,
+    status = 200,
+    { method, body, persistence } = {},
+  ) {
     const response = await fetch(`${base}${path}`, {
       method,
+      signal: t.signal,
       ...(body && {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -24,6 +32,12 @@ async function startApi(t, options) {
     })
     const payload = await response.json()
     assert.equal(response.status, status, `${method ?? 'GET'} ${path}`)
+    if (persistence !== undefined) {
+      assert.equal(
+        response.headers.get('X-AuditTrace-Persistence'),
+        persistence,
+      )
+    }
     return response.ok ? payload.data : payload.error
   }
 }
@@ -163,6 +177,307 @@ test('R01, R02 and FIFO review share purchases, alerts and the audit chain', asy
   ])
   assert.deepEqual(await request(`/alerts/${r01.id}`), review.alert)
   assert.equal((await request('/alerts/next')).id, r02.id)
+})
+
+test('purchases use the demo supplier catalog and protect referenced suppliers', async (t) => {
+  const request = await startApi(t, { demo: true })
+  const supplier = await request('/suppliers', 201, {
+    method: 'POST',
+    body: {
+      name: 'Fornecedor de teste',
+      category: 'Serviços',
+      country: 'Brasil',
+      criticality: 'high',
+    },
+  })
+  const supplierPath = `/suppliers/${supplier.id}`
+  const purchaseInput = { requesterId: 'USR-002', amountCents: 100 }
+  const missing = await request('/purchases', 404, {
+    method: 'POST',
+    body: { ...purchaseInput, supplierId: 'SUP-INEXISTENTE' },
+  })
+  assert.equal(missing.code, 'SUPPLIER_NOT_FOUND')
+  assert.deepEqual(await request('/purchases'), [])
+
+  const purchase = await request('/purchases', 201, {
+    method: 'POST',
+    body: { ...purchaseInput, supplierId: supplier.id },
+    persistence: 'memory-demo',
+  })
+  assert.equal(purchase.supplierId, supplier.id)
+  const updated = await request(supplierPath, 200, {
+    method: 'PATCH',
+    body: { name: 'Fornecedor atualizado' },
+  })
+  assert.equal(updated.name, 'Fornecedor atualizado')
+  const catalog = await request('/suppliers', 200, {
+    persistence: 'memory-demo',
+  })
+  assert.deepEqual(
+    catalog.find(({ id }) => id === supplier.id),
+    updated,
+  )
+  assert.equal(
+    (await request(supplierPath, 409, { method: 'DELETE' })).code,
+    'CONFLICT',
+  )
+  assert.deepEqual(await request(supplierPath), updated)
+  assert.deepEqual(await request(`/purchases/${purchase.id}`), purchase)
+})
+
+test('supplier deletion waits for a concurrent purchase to confirm its reference', async (t) => {
+  const repository = createSupplierRepository([])
+  const lookupStarted = Promise.withResolvers()
+  const resumeLookup = Promise.withResolvers()
+  const deletionArrived = Promise.withResolvers()
+  let supplierPath
+  let pauseLookup = false
+  let deletionStarted = false
+
+  const request = await startApi(
+    t,
+    {
+      demo: true,
+      demoDependencies: {
+        supplierRepository: {
+          ...repository,
+          async getSupplier(supplierId) {
+            const supplier = repository.getSupplier(supplierId)
+            if (pauseLookup) {
+              pauseLookup = false
+              lookupStarted.resolve()
+              await resumeLookup.promise
+            }
+            return supplier
+          },
+          deleteSupplier(supplierId) {
+            deletionStarted = true
+            return repository.deleteSupplier(supplierId)
+          },
+        },
+      },
+    },
+    ({ method, url }) => {
+      if (method === 'DELETE' && url === `/api${supplierPath}`)
+        deletionArrived.resolve()
+    },
+  )
+  const supplier = await request('/suppliers', 201, {
+    method: 'POST',
+    body: {
+      name: 'Fornecedor concorrente',
+      category: 'Serviços',
+      country: 'Brasil',
+      criticality: 'medium',
+    },
+  })
+  supplierPath = `/suppliers/${supplier.id}`
+  const body = {
+    requesterId: 'USR-002',
+    supplierId: supplier.id,
+    amountCents: 100,
+  }
+  pauseLookup = true
+  const pendingPurchase = request('/purchases', 201, { method: 'POST', body })
+  await Promise.race([lookupStarted.promise, pendingPurchase])
+  const pendingDeletion = request(supplierPath, 409, { method: 'DELETE' })
+  const results = Promise.allSettled([pendingPurchase, pendingDeletion])
+  try {
+    await deletionArrived.promise
+    // Give an unguarded delete time to reach the repository while the lookup waits.
+    await setImmediate()
+    assert.equal(deletionStarted, false)
+  } finally {
+    resumeLookup.resolve()
+  }
+  const [purchase, deletion] = await results
+  if (purchase.status === 'rejected') throw purchase.reason
+  if (deletion.status === 'rejected') throw deletion.reason
+  assert.equal(deletion.value.code, 'CONFLICT')
+  assert.equal(deletionStarted, false)
+  assert.equal((await request(supplierPath)).id, supplier.id)
+  assert.deepEqual(await request('/purchases'), [purchase.value])
+})
+
+test(
+  'a purchase concurrent with supplier deletion is rejected after deletion commits',
+  { timeout: 5000 },
+  async (t) => {
+    const repository = createSupplierRepository([])
+    const deletionStarted = Promise.withResolvers()
+    const resumeDeletion = Promise.withResolvers()
+    const purchaseArrived = Promise.withResolvers()
+    let deleting = false
+    let lookupDuringDeletion = false
+
+    const request = await startApi(
+      t,
+      {
+        demo: true,
+        demoDependencies: {
+          supplierRepository: {
+            ...repository,
+            getSupplier(supplierId) {
+              if (deleting) lookupDuringDeletion = true
+              return repository.getSupplier(supplierId)
+            },
+            async deleteSupplier(supplierId) {
+              deleting = true
+              deletionStarted.resolve()
+              await resumeDeletion.promise
+              const deleted = repository.deleteSupplier(supplierId)
+              deleting = false
+              return deleted
+            },
+          },
+        },
+      },
+      (incoming) => {
+        if (incoming.method === 'POST' && incoming.url === '/api/purchases') {
+          incoming.once('end', () => purchaseArrived.resolve())
+        }
+      },
+    )
+    const supplier = await request('/suppliers', 201, {
+      method: 'POST',
+      body: {
+        name: 'Fornecedor a excluir',
+        category: 'Serviços',
+        country: 'Brasil',
+        criticality: 'medium',
+      },
+    })
+    const supplierPath = `/suppliers/${supplier.id}`
+    const pendingDeletion = request(supplierPath, 200, { method: 'DELETE' })
+    let pendingPurchase
+    try {
+      const started = await Promise.race([
+        deletionStarted.promise.then(() => true),
+        pendingDeletion.then(() => false),
+      ])
+      assert.equal(
+        started,
+        true,
+        'deletion must pause in the supplier repository',
+      )
+      pendingPurchase = request('/purchases', 404, {
+        method: 'POST',
+        body: {
+          requesterId: 'USR-002',
+          supplierId: supplier.id,
+          amountCents: 100,
+        },
+      })
+      await Promise.race([purchaseArrived.promise, pendingPurchase])
+      await setImmediate()
+      assert.equal(lookupDuringDeletion, false)
+    } finally {
+      resumeDeletion.resolve()
+    }
+
+    const [deletion, purchase] = await Promise.all([
+      pendingDeletion,
+      pendingPurchase,
+    ])
+    assert.deepEqual(deletion, { supplierId: supplier.id })
+    assert.equal(purchase.code, 'SUPPLIER_NOT_FOUND')
+    assert.equal((await request(supplierPath, 404)).code, 'NOT_FOUND')
+    assert.deepEqual(await request('/purchases'), [])
+  },
+)
+
+test('demo policies and supplier checks use the PR #38 catalog, assessment and DFS contracts', async (t) => {
+  const request = await startApi(t, {
+    demo: true,
+    demoDependencies: { supplierClock: () => new Date('2026-12-04T12:00:00Z') },
+  })
+  const policies = await request('/policies', 200, {
+    persistence: 'memory-demo',
+  })
+  assert.deepEqual(
+    policies.map(({ code }) => code),
+    ['R01', 'R02', 'R03', 'R04'],
+  )
+  assert.ok(
+    policies.every(
+      ({ name, description, iso27001Reference, active }) =>
+        name && description && iso27001Reference && typeof active === 'boolean',
+    ),
+  )
+
+  const riskChecks = (id) =>
+    request(`/suppliers/${id}/risk-checks`, 200, { method: 'POST' })
+  const expired = await riskChecks('SUP-001')
+  const missing = await riskChecks('SUP-003')
+  assert.equal(
+    expired.findings.find(({ policyCode }) => policyCode === 'R03')
+      .assessmentStatus,
+    'expired',
+  )
+  assert.equal(
+    missing.findings.find(({ policyCode }) => policyCode === 'R03')
+      .assessmentStatus,
+    'missing',
+  )
+  assert.ok(
+    expired.findings.some(
+      ({ policyCode, path }) =>
+        policyCode === 'R04' && path.join('>') === 'SUP-001>SUP-002',
+    ),
+  )
+
+  const assessment = await request(
+    '/suppliers/SUP-003/security-assessments',
+    201,
+    {
+      method: 'POST',
+      body: {
+        assessorId: 'USR-001',
+        assessedAt: '2026-12-04T11:00:00Z',
+        expiresAt: '2027-12-04T11:00:00Z',
+        criteria: {
+          informationSecurityPolicy: true,
+          accessControl: true,
+          incidentManagement: true,
+          supplierChainSecurity: true,
+          vulnerabilityManagement: false,
+        },
+      },
+    },
+  )
+  assert.equal(assessment.assessmentStatus, 'current')
+  assert.equal(assessment.assessment.score, 80)
+  assert.equal(assessment.riskLevel, 'low')
+  assert.deepEqual((await riskChecks('SUP-003')).findings, [])
+
+  const analyze = () => request('/suppliers/SUP-001/dependency-analysis')
+  const analysis = await analyze()
+  assert.deepEqual(analysis.cycles, [])
+  const byId = new Map(
+    analysis.riskFindings.map((finding) => [finding.riskSupplierId, finding]),
+  )
+  assert.deepEqual(byId.get('SUP-002').path, ['SUP-001', 'SUP-002'])
+  assert.deepEqual(byId.get('SUP-004').path, ['SUP-001', 'SUP-002', 'SUP-004'])
+  assert.equal(byId.has('SUP-003'), false)
+
+  await request('/suppliers/SUP-003/dependencies', 201, {
+    method: 'POST',
+    body: { relatedSupplierId: 'SUP-001' },
+  })
+  const withCycle = await analyze()
+  assert.ok(
+    withCycle.cycles.some(
+      (cycle) => cycle[0] === 'SUP-001' && cycle.at(-1) === 'SUP-001',
+    ),
+  )
+  assert.deepEqual((await riskChecks('SUP-001')).cycles, withCycle.cycles)
+  const purchase = await request('/purchases', 201, {
+    method: 'POST',
+    body: { requesterId: 'USR-002', supplierId: 'SUP-001', amountCents: 100 },
+  })
+  assert.equal(purchase.status, 'pending_approval')
+  assert.deepEqual(await request('/alerts'), [])
+  assert.deepEqual(await request('/audit-events'), [])
 })
 
 for (const policyCode of ['R01', 'R02']) {
@@ -326,8 +641,14 @@ test('the demo starts empty per app instance and requires explicit selection', a
   assert.equal((await otherDemo('/alerts/next', 404)).code, 'NOT_FOUND')
   assert.equal((await normalApi('/purchases', 404)).code, 'NOT_FOUND')
   assert.equal((await normalApi('/alerts', 404)).code, 'NOT_FOUND')
+  assert.ok(
+    (await normalApi('/suppliers', 200, { persistence: 'memory-demo' })).length,
+  )
+  assert.ok(
+    (await normalApi('/policies', 200, { persistence: 'memory-demo' })).length,
+  )
   assert.equal(
-    (await normalApi('/health')).message,
+    (await normalApi('/health', 200, { persistence: null })).message,
     'AuditTrace API is operational',
   )
 })
