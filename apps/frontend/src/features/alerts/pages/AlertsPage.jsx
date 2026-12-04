@@ -54,6 +54,7 @@ import {
 } from '../utils/alertPresentation'
 
 const VALID_TABS = new Set(['fila', 'todos', 'revisados'])
+const FIFO_HEAD_TIMEOUT_MS = 8000
 const VALID_SEVERITIES = new Set(['all', ...Object.keys(SEVERITY_LABELS)])
 const VALID_POLICIES = new Set(['all', 'R01', 'R02', 'R03', 'R04'])
 const VALID_STATUSES = new Set(['all', ...Object.keys(STATUS_LABELS)])
@@ -122,6 +123,8 @@ function AlertsPage() {
 
   const [alerts, setAlerts] = useState([])
   const [apiHeadAlertId, setApiHeadAlertId] = useState(null)
+  const [headLoading, setHeadLoading] = useState(false)
+  const [headError, setHeadError] = useState('')
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState('')
   const [isDemoMode, setIsDemoMode] = useState(false)
@@ -135,6 +138,7 @@ function AlertsPage() {
   const listAbortRef = useRef(null)
   const listRequestIdRef = useRef(0)
   const nextHeadAbortRef = useRef(null)
+  const nextHeadRequestIdRef = useRef(0)
   const modeVersionRef = useRef(0)
   const reviewSubmittingRef = useRef(false)
   const sheetTriggerRef = useRef(null)
@@ -163,61 +167,128 @@ function AlertsPage() {
     [setSearchParams],
   )
 
-  const fetchAlertsData = useCallback(
-    async (requestId, modeVersion, signal) => {
-      const [listResult, nextResult] = await Promise.allSettled([
-        apiClient.get('/alerts', { signal }),
-        apiClient.get('/alerts/next', { signal }),
-      ])
+  const fetchFifoHead = useCallback(async (expectedModeVersion) => {
+    nextHeadAbortRef.current?.abort()
+    const controller = new AbortController()
+    nextHeadAbortRef.current = controller
+    nextHeadRequestIdRef.current += 1
+    const currentHeadRequestId = nextHeadRequestIdRef.current
+
+    let timedOut = false
+    const timeoutId = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, FIFO_HEAD_TIMEOUT_MS)
+
+    setHeadLoading(true)
+    setHeadError('')
+
+    try {
+      const nextHead = await apiClient.get('/alerts/next', {
+        signal: controller.signal,
+      })
 
       if (
-        requestId !== listRequestIdRef.current ||
-        modeVersion !== modeVersionRef.current
+        currentHeadRequestId !== nextHeadRequestIdRef.current ||
+        expectedModeVersion !== modeVersionRef.current
       ) {
         return
       }
 
-      if (listResult.status === 'rejected') {
-        const error = listResult.reason
-        if (error?.code === 'REQUEST_ABORTED') {
+      setApiHeadAlertId(isValidAlertPayload(nextHead) ? nextHead.id : null)
+      setHeadError('')
+    } catch (nextError) {
+      if (
+        currentHeadRequestId !== nextHeadRequestIdRef.current ||
+        expectedModeVersion !== modeVersionRef.current
+      ) {
+        return
+      }
+
+      if (timedOut) {
+        setHeadError(
+          'Tempo limite excedido ao consultar a cabeça da fila FIFO.',
+        )
+        return
+      }
+
+      if (nextError?.code === 'REQUEST_ABORTED') {
+        return
+      }
+
+      if (nextError?.status === 404 || nextError?.code === 'NOT_FOUND') {
+        setApiHeadAlertId(null)
+        setHeadError('')
+        return
+      }
+
+      setHeadError(
+        translateApiError(
+          nextError,
+          'Não foi possível confirmar a cabeça da fila FIFO.',
+        ),
+      )
+    } finally {
+      clearTimeout(timeoutId)
+      if (
+        currentHeadRequestId === nextHeadRequestIdRef.current &&
+        expectedModeVersion === modeVersionRef.current
+      ) {
+        setHeadLoading(false)
+      }
+    }
+  }, [])
+
+  const fetchAlertsList = useCallback(
+    async (requestId, modeVersion, signal, { silent = false } = {}) => {
+      try {
+        const listData = await apiClient.get('/alerts', { signal })
+
+        if (
+          requestId !== listRequestIdRef.current ||
+          modeVersion !== modeVersionRef.current
+        ) {
           return
         }
-        setAlerts([])
-        setApiHeadAlertId(null)
-        setErrorMessage(
-          translateApiError(
-            error,
-            'Não foi possível consultar os alertas no backend Express.',
-          ),
-        )
-        setLoading(false)
-        return
-      }
 
-      const listData = listResult.value
-      if (!isValidAlertListPayload(listData)) {
-        setAlerts([])
-        setApiHeadAlertId(null)
-        setErrorMessage(
-          'A API retornou registros de alerta inválidos ou incompletos.',
-        )
-        setLoading(false)
-        return
-      }
+        if (!isValidAlertListPayload(listData)) {
+          if (!silent) {
+            setAlerts([])
+            setApiHeadAlertId(null)
+            setErrorMessage(
+              'A API retornou registros de alerta inválidos ou incompletos.',
+            )
+            setLoading(false)
+          }
+          return
+        }
 
-      let resolvedHeadId = null
-      if (
-        nextResult.status === 'fulfilled' &&
-        isValidAlertPayload(nextResult.value)
-      ) {
-        resolvedHeadId = nextResult.value.id
+        setAlerts(listData)
+        setErrorMessage('')
+        setIsDemoMode(false)
+        if (!silent) {
+          setLoading(false)
+        }
+      } catch (error) {
+        if (
+          requestId !== listRequestIdRef.current ||
+          modeVersion !== modeVersionRef.current ||
+          error?.code === 'REQUEST_ABORTED'
+        ) {
+          return
+        }
+        if (!silent) {
+          setAlerts([])
+          setApiHeadAlertId(null)
+          setErrorMessage(
+            translateApiError(
+              error,
+              'Não foi possível consultar os alertas no backend Express.',
+            ),
+          )
+          setLoading(false)
+        }
       }
-
-      setAlerts(listData)
-      setApiHeadAlertId(resolvedHeadId)
-      setErrorMessage('')
-      setIsDemoMode(false)
-      setLoading(false)
     },
     [],
   )
@@ -236,13 +307,15 @@ function AlertsPage() {
 
     setLoading(true)
     setErrorMessage('')
+    setHeadError('')
     setIsDemoMode(false)
     setDetailAlertId(null)
     setReviewAlertTarget(null)
     setReviewError('')
     setReviewFeedback('')
-    fetchAlertsData(currentListId, currentModeVersion, controller.signal)
-  }, [fetchAlertsData])
+    fetchAlertsList(currentListId, currentModeVersion, controller.signal)
+    fetchFifoHead(currentModeVersion)
+  }, [fetchAlertsList, fetchFifoHead])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -253,15 +326,17 @@ function AlertsPage() {
     const currentListId = listRequestIdRef.current
     const currentModeVersion = modeVersionRef.current
 
-    fetchAlertsData(currentListId, currentModeVersion, controller.signal)
+    fetchAlertsList(currentListId, currentModeVersion, controller.signal)
+    fetchFifoHead(currentModeVersion)
 
     return () => {
       listAbortRef.current?.abort()
       nextHeadAbortRef.current?.abort()
       listRequestIdRef.current += 1
+      nextHeadRequestIdRef.current += 1
       modeVersionRef.current += 1
     }
-  }, [fetchAlertsData])
+  }, [fetchAlertsList, fetchFifoHead])
 
   function activateDemoMode() {
     listAbortRef.current?.abort()
@@ -269,10 +344,13 @@ function AlertsPage() {
     listAbortRef.current = null
     nextHeadAbortRef.current = null
     listRequestIdRef.current += 1
+    nextHeadRequestIdRef.current += 1
     modeVersionRef.current += 1
 
     setIsDemoMode(true)
     setErrorMessage('')
+    setHeadLoading(false)
+    setHeadError('')
     setLoading(false)
     setApiHeadAlertId(null)
     setDetailAlertId(null)
@@ -421,6 +499,13 @@ function AlertsPage() {
         )
       }
 
+      // Invalida leituras de listagem anteriores ao POST para evitar sobrescrita obsoleta
+      listAbortRef.current?.abort()
+      const refreshListController = new AbortController()
+      listAbortRef.current = refreshListController
+      listRequestIdRef.current += 1
+      const refreshListId = listRequestIdRef.current
+
       setAlerts((prev) =>
         prev.map((item) => (item.id === alertId ? updatedAlert : item)),
       )
@@ -434,29 +519,14 @@ function AlertsPage() {
           : `Revisão do alerta ${alertId} registrada com sucesso.`,
       )
 
-      nextHeadAbortRef.current?.abort()
-      const nextController = new AbortController()
-      nextHeadAbortRef.current = nextController
-
-      try {
-        const nextHead = await apiClient.get('/alerts/next', {
-          signal: nextController.signal,
-        })
-        if (modeVersionRef.current !== startingModeVersion) {
-          return
-        }
-        setApiHeadAlertId(isValidAlertPayload(nextHead) ? nextHead.id : null)
-      } catch (nextError) {
-        if (
-          modeVersionRef.current !== startingModeVersion ||
-          nextError?.code === 'REQUEST_ABORTED'
-        ) {
-          return
-        }
-        if (nextError?.status === 404 || nextError?.code === 'NOT_FOUND') {
-          setApiHeadAlertId(null)
-        }
-      }
+      // Reconsulta listagem e cabeça FIFO de forma independente sem bloquear ações
+      fetchAlertsList(
+        refreshListId,
+        startingModeVersion,
+        refreshListController.signal,
+        { silent: true },
+      )
+      fetchFifoHead(startingModeVersion)
     } catch (error) {
       if (modeVersionRef.current !== startingModeVersion) {
         return
@@ -782,6 +852,33 @@ function AlertsPage() {
               ))}
 
             <TabsContent value={activeTab} className="mt-0 space-y-4">
+              {!isDemoMode && !loading && !errorMessage && headLoading && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="rounded-lg border bg-surface-subtle px-3 py-2 text-xs text-text-secondary"
+                >
+                  Consultando cabeça da fila FIFO...
+                </div>
+              )}
+
+              {!isDemoMode && !loading && !errorMessage && headError && (
+                <div
+                  role="alert"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                >
+                  <span>{headError}</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => fetchFifoHead(modeVersionRef.current)}
+                  >
+                    Tentar cabeça novamente
+                  </Button>
+                </div>
+              )}
+
               {loading && <LoadingState label="Carregando alertas" rows={3} />}
 
               {!loading && errorMessage && (
