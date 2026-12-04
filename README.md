@@ -106,6 +106,7 @@ npm run dev:backend
 - Apoio inicial de IA utilizado para ideação, consolidação de escopo e design preliminar, sujeito à revisão, validação técnica e adaptação contínua pela equipe durante a implementação.
 - Uso de IA na reformulação do App Shell para comparar os mockups com o layout, implementar a navegação compartilhada e registrar as aplicações previstas da Trace.
 - Uso de IA na consolidação das cinco variantes da Trace, na integração ao popover, ao componente de estado vazio e à página 404 e na validação em desktop e mobile.
+- Uso de IA na comparação do protótipo de Auditoria com os contratos e na implementação das consultas de eventos e evidências, com verificação local dos filtros, vínculos e estados da interface. A integração com o backend de Auditoria e o schema v2 segue pendente.
 
 ## Contribuidores
 
