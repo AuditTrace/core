@@ -14,6 +14,7 @@ export function createPurchaseService({
   listAlerts,
   listAuditEvents,
   actorDirectory,
+  getSupplier,
 }) {
   async function getDemoActor(actorId) {
     if (!actorDirectory) return null
@@ -59,6 +60,9 @@ export function createPurchaseService({
       requireOpaqueId(supplierId, 'supplierId')
       requireAmountCents(amountCents)
       requireCapability(await getDemoActor(requesterId), 'canRequest')
+      if (getSupplier && !(await getSupplier(supplierId))) {
+        throw purchaseError('SUPPLIER_NOT_FOUND', 'Fornecedor não encontrado.')
+      }
 
       const purchase = {
         id: randomUUID(),

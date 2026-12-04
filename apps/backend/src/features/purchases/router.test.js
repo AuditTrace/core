@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import express from 'express'
+import { createPurchasesDemoApp } from './demo.app.js'
 import {
   createMemoryGovernanceMock,
   createMemoryPurchaseStore,
@@ -107,6 +108,30 @@ test('API executa R02 e R01, preserva histórico e exige reaprovação', async (
       (await rejectedResponse.json()).data.purchase.status,
       'rejected',
     )
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+})
+
+test('API demonstrativa devolve erro padronizado para JSON malformado', async () => {
+  const server = createPurchasesDemoApp().listen(0, '127.0.0.1')
+  try {
+    await new Promise((resolve) => server.once('listening', resolve))
+    const response = await fetch(
+      `http://127.0.0.1:${server.address().port}/api/purchases`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{invalid',
+      },
+    )
+    assert.equal(response.status, 400)
+    assert.deepEqual(await response.json(), {
+      error: {
+        code: 'INVALID_JSON',
+        message: 'Request body contains invalid JSON.',
+      },
+    })
   } finally {
     await new Promise((resolve) => server.close(resolve))
   }

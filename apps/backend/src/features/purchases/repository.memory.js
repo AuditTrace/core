@@ -72,7 +72,7 @@ export function createMemoryPurchaseStore() {
           )
         }
       }
-      const commit = () => purchases.set(purchaseId, purchase)
+      const commit = () => purchases.set(purchaseId, { ...purchase })
       if (transaction) transaction.stage({ prepare, commit })
       else {
         prepare()

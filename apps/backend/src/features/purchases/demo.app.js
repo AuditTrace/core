@@ -1,4 +1,5 @@
 import express from 'express'
+import { apiErrorHandler } from '../../shared/http/apiResponses.js'
 import {
   createDemoActorDirectory,
   createMemoryGovernanceMock,
@@ -20,5 +21,6 @@ export function createPurchasesDemoApp() {
   })
   app.use(express.json())
   app.use('/api/purchases', createPurchasesRouter(service))
+  app.use(apiErrorHandler)
   return app
 }

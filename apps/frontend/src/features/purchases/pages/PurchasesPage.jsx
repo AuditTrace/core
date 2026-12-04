@@ -1,43 +1,58 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { Button } from '@/shared/components/ui/button'
+import { PageHeader } from '@/shared/components/PageHeader'
+import { Input } from '@/shared/components/ui/input'
+import { apiClient } from '@/shared/api/apiClient'
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/shared/components/ui/card'
+  AlertTriangle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock3,
+  Eye,
+  Info,
+  Plus,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  ShoppingCart,
+} from 'lucide-react'
 import { centsToBrlInput, formatBrl, parseBrlToCents } from '../money.js'
 import { PurchaseModal } from '../components/PurchaseModal.jsx'
+import './PurchasesPage.css'
 
 async function requestPurchases(path = '', options) {
-  let response
-  try {
-    response = await fetch(`/api/purchases${path}`, options)
-  } catch {
-    throw new Error('A API de compras não está disponível.')
+  return apiClient.request(options?.method ?? 'GET', `purchases${path}`, {
+    body: options?.body,
+    signal: options?.signal,
+  })
+}
+
+function operationErrorMessage(cause) {
+  if (cause?.code === 'NETWORK_ERROR') {
+    return 'A API de compras não está disponível. Tente novamente.'
   }
-  let body
-  try {
-    body = await response.json()
-  } catch {
-    throw new Error('A API retornou uma resposta ilegível.')
+  if (
+    cause?.code === 'UNEXPECTED_RESPONSE' ||
+    cause?.code === 'RESPONSE_READ_ERROR'
+  ) {
+    return 'A API retornou uma resposta inesperada. Tente novamente.'
   }
-  if (!response.ok) {
-    const error = new Error(
-      typeof body?.error?.message === 'string'
-        ? body.error.message
-        : `Falha na API de compras (HTTP ${response.status}).`,
-    )
-    error.code = body?.error?.code
-    error.details = body?.error?.details
-    throw error
+  if (cause?.code === 'ACTOR_FORBIDDEN') {
+    return `Permissão demonstrativa negada: ${cause.message}`
   }
-  if (!body || !Object.hasOwn(body, 'data')) {
-    throw new Error('A API retornou uma resposta inesperada.')
+  if (cause?.code === 'CONFLICT') {
+    return `Conflito: ${cause.message}`
   }
-  return body.data
+  if (
+    cause?.code === 'VALIDATION_ERROR' ||
+    cause?.code === 'SELF_APPROVAL_FORBIDDEN'
+  ) {
+    return cause.message
+  }
+  if (!cause?.code && cause instanceof Error) return cause.message
+  return 'Não foi possível concluir a operação. Tente novamente.'
 }
 
 function requirePurchaseList(value) {
@@ -91,8 +106,13 @@ function PurchasesPage() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [errorDetails, setErrorDetails] = useState(null)
+  const [createError, setCreateError] = useState('')
+  const [editError, setEditError] = useState('')
+  const [decisionError, setDecisionError] = useState('')
   const [message, setMessage] = useState('')
   const [selectedId, setSelectedId] = useState(null)
+  const [creating, setCreating] = useState(false)
+  const [detailsOpen, setDetailsOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [approving, setApproving] = useState(false)
   const [explanation, setExplanation] = useState(null)
@@ -105,23 +125,32 @@ function PurchasesPage() {
   const [actorsError, setActorsError] = useState('')
   const [rejectionReason, setRejectionReason] = useState('')
   const [onlyMine, setOnlyMine] = useState(false)
+  const [supplierFilter, setSupplierFilter] = useState('')
+  const [suppliers, setSuppliers] = useState([])
+  const [suppliersLoading, setSuppliersLoading] = useState(true)
+  const [suppliersError, setSuppliersError] = useState('')
+  const [supplierManualMode, setSupplierManualMode] = useState(false)
+  const [supplierSearch, setSupplierSearch] = useState('')
+  const [page, setPage] = useState(1)
   const [historySnapshot, setHistorySnapshot] = useState({
     signature: '',
     entries: {},
     error: '',
   })
-  const editButtonRef = useRef(null)
-  const editDialogRef = useRef(null)
+  const traceRequestRef = useRef(0)
   const createFormRef = useRef(null)
   const query = searchParams.get('busca') ?? ''
   const requestedTab = searchParams.get('aba') ?? 'todos'
-  const statusFilter = ['pendentes', 'aprovados', 'rejeitados'].includes(
-    requestedTab,
-  )
+  const statusFilter = [
+    'pendentes',
+    'aprovados',
+    'reaprovacao',
+    'rejeitados',
+  ].includes(requestedTab)
     ? requestedTab
     : 'todos'
   const requestedSort = searchParams.get('ordem') ?? 'recent'
-  const sortBy = ['amount-asc', 'amount-desc'].includes(requestedSort)
+  const sortBy = ['oldest', 'amount-asc', 'amount-desc'].includes(requestedSort)
     ? requestedSort
     : 'recent'
   const pendingSignature = purchases
@@ -139,6 +168,9 @@ function PurchasesPage() {
   function clearFeedback() {
     setError('')
     setErrorDetails(null)
+    setCreateError('')
+    setEditError('')
+    setDecisionError('')
     setMessage('')
   }
 
@@ -189,22 +221,71 @@ function PurchasesPage() {
   }, [])
 
   useEffect(() => {
-    if (!selectedId) return
-    let active = true
-    requestPurchases(`/${encodeURIComponent(selectedId)}/trace`)
+    const controller = new AbortController()
+    apiClient
+      .get('suppliers', { signal: controller.signal })
       .then((result) => {
-        if (active) setTrace(requireTrace(result))
+        if (
+          !Array.isArray(result) ||
+          result.some(
+            (supplier) =>
+              !supplier ||
+              typeof supplier.id !== 'string' ||
+              typeof supplier.name !== 'string',
+          )
+        ) {
+          throw new Error('A lista de fornecedores retornou dados inesperados.')
+        }
+        setSuppliers(result)
+        setSuppliersError('')
+        setSupplierManualMode(false)
       })
       .catch((cause) => {
-        if (active) setTraceError(cause.message)
+        if (!controller.signal.aborted) {
+          setSuppliersError(operationErrorMessage(cause))
+          setSupplierManualMode(
+            (import.meta.env.VITE_PURCHASES_ISOLATED_DEMO === 'true' ||
+              (import.meta.env.DEV &&
+                globalThis.location?.hostname === '127.0.0.1' &&
+                globalThis.location?.port === '5174')) &&
+              cause?.status === 404,
+          )
+        }
       })
       .finally(() => {
-        if (active) setTraceLoading(false)
+        if (!controller.signal.aborted) setSuppliersLoading(false)
+      })
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    if (!selectedId) return
+    const requestId = ++traceRequestRef.current
+    const controller = new AbortController()
+    requestPurchases(`/${encodeURIComponent(selectedId)}/trace`, {
+      signal: controller.signal,
+    })
+      .then((result) => {
+        if (requestId === traceRequestRef.current) {
+          setTrace(requireTrace(result))
+          setTraceError('')
+        }
+      })
+      .catch((cause) => {
+        if (
+          requestId === traceRequestRef.current &&
+          !controller.signal.aborted
+        ) {
+          setTraceError(operationErrorMessage(cause))
+        }
+      })
+      .finally(() => {
+        if (requestId === traceRequestRef.current) setTraceLoading(false)
       })
     return () => {
-      active = false
+      controller.abort()
     }
-  }, [selectedId])
+  }, [selectedId, actorId])
 
   useEffect(() => {
     const pending = purchases.filter(
@@ -248,51 +329,24 @@ function PurchasesPage() {
   }, [purchases, pendingSignature])
 
   async function refreshTrace(purchaseId) {
+    const requestId = ++traceRequestRef.current
+    setTraceLoading(true)
     try {
-      setTrace(
-        requireTrace(
-          await requestPurchases(`/${encodeURIComponent(purchaseId)}/trace`),
-        ),
+      const result = requireTrace(
+        await requestPurchases(`/${encodeURIComponent(purchaseId)}/trace`),
       )
-      setTraceError('')
+      if (requestId === traceRequestRef.current) {
+        setTrace(result)
+        setTraceError('')
+      }
     } catch (cause) {
-      setTraceError(cause.message)
+      if (requestId === traceRequestRef.current) {
+        setTraceError(operationErrorMessage(cause))
+      }
+    } finally {
+      if (requestId === traceRequestRef.current) setTraceLoading(false)
     }
   }
-
-  useEffect(() => {
-    if (!editing) return
-    const dialog = editDialogRef.current
-    const editButton = editButtonRef.current
-    dialog?.querySelector('input')?.focus()
-    function handleDialogKeyDown(event) {
-      if (
-        event.key === 'Escape' &&
-        !dialog?.querySelector('button[type="submit"]')?.disabled
-      ) {
-        setEditing(false)
-        return
-      }
-      if (event.key !== 'Tab' || !dialog) return
-      const controls = [...dialog.querySelectorAll('input, button')].filter(
-        (element) => !element.disabled,
-      )
-      const first = controls[0]
-      const last = controls.at(-1)
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last?.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first?.focus()
-      }
-    }
-    document.addEventListener('keydown', handleDialogKeyDown)
-    return () => {
-      document.removeEventListener('keydown', handleDialogKeyDown)
-      editButton?.focus()
-    }
-  }, [editing])
 
   const activeActor = actors.find((actor) => actor.id === actorId)
   const isApprover = activeActor?.canApprove === true
@@ -318,6 +372,19 @@ function PurchasesPage() {
       )
       .map(([purchaseId]) => purchaseId),
   )
+  const supplierById = new Map(
+    suppliers.map((supplier) => [supplier.id, supplier]),
+  )
+  const supplierName = (supplierId) => supplierById.get(supplierId)?.name
+  const unknownSupplierLabel = suppliersLoading
+    ? 'Carregando fornecedor'
+    : suppliersError
+      ? 'Nome indisponível nesta prévia'
+      : 'Fornecedor não localizado'
+  const supplierLabel = (supplierId) =>
+    supplierName(supplierId)
+      ? `${supplierName(supplierId)} · ${supplierId}`
+      : `${supplierId} · ${unknownSupplierLabel}`
   const normalizedQuery = query.trim().toLocaleLowerCase('pt-BR')
   const insertionOrder = new Map(
     purchases.map((purchase, index) => [purchase.id, index]),
@@ -326,14 +393,24 @@ function PurchasesPage() {
     .filter(
       (purchase) =>
         (statusFilter === 'todos' ||
-          purchase.status ===
-            {
-              pendentes: 'pending_approval',
-              aprovados: 'approved',
-              rejeitados: 'rejected',
-            }[statusFilter]) &&
+          (statusFilter === 'reaprovacao'
+            ? reapprovalIds.has(purchase.id)
+            : purchase.status ===
+              {
+                pendentes: 'pending_approval',
+                aprovados: 'approved',
+                rejeitados: 'rejected',
+              }[statusFilter])) &&
         (!onlyMine || purchase.requesterId === actorId) &&
-        [purchase.id, purchase.requesterId, purchase.supplierId].some((value) =>
+        (!supplierFilter || purchase.supplierId === supplierFilter) &&
+        [
+          purchase.id,
+          purchase.requesterId,
+          purchase.supplierId,
+          supplierName(purchase.supplierId),
+          purchase.description,
+          actors.find((actor) => actor.id === purchase.requesterId)?.name,
+        ].some((value) =>
           String(value ?? '')
             .toLocaleLowerCase('pt-BR')
             .includes(normalizedQuery),
@@ -343,12 +420,43 @@ function PurchasesPage() {
       if (sortBy === 'amount-asc') return first.amountCents - second.amountCents
       if (sortBy === 'amount-desc')
         return second.amountCents - first.amountCents
+      if (sortBy === 'oldest')
+        return insertionOrder.get(first.id) - insertionOrder.get(second.id)
       if (isApprover && first.status !== second.status) {
         if (first.status === 'pending_approval') return -1
         if (second.status === 'pending_approval') return 1
       }
       return insertionOrder.get(second.id) - insertionOrder.get(first.id)
     })
+  const pageSize = 6
+  const totalPages = Math.max(1, Math.ceil(visiblePurchases.length / pageSize))
+  const currentPage = Math.min(page, totalPages)
+  const pageStart = (currentPage - 1) * pageSize
+  const displayedPurchases = visiblePurchases.slice(
+    pageStart,
+    pageStart + pageSize,
+  )
+  const supplierIds = [
+    ...new Set([
+      ...suppliers.map((supplier) => supplier.id),
+      ...purchases.map((item) => item.supplierId),
+    ]),
+  ]
+  const tabItems = [
+    ['todos', 'Todas', purchases.length],
+    ['pendentes', 'Pendentes', pendingCount],
+    ['aprovados', 'Aprovadas', approvedCount],
+    [
+      'reaprovacao',
+      'Nova aprovação',
+      historyLoading || historyError ? '—' : reapprovalIds.size,
+    ],
+    [
+      'rejeitados',
+      'Rejeitadas',
+      purchases.filter((item) => item.status === 'rejected').length,
+    ],
+  ]
   const selected = purchases.find((purchase) => purchase.id === selectedId)
   const canEditSelected =
     activeActor?.canEdit === true && selected?.requesterId === actorId
@@ -386,29 +494,24 @@ function PurchasesPage() {
       {traceLoading && <p role="status">Carregando rastreabilidade…</p>}
       {traceError && <p role="alert">{traceError}</p>}
       {!traceLoading && !traceError && !timeline.length && (
-        <p className="text-muted-foreground">
+        <p className="purchase-detail-description">
           Nenhum registro de aprovação, alerta ou auditoria disponível.
         </p>
       )}
       {trace && (trace.alerts === null || trace.auditEvents === null) && (
-        <p className="text-muted-foreground">
+        <p className="purchase-detail-description">
           Parte da rastreabilidade depende da integração com os módulos
           externos.
         </p>
       )}
-      <ol className="space-y-2">
+      <ol className="purchase-timeline">
         {timeline.map((item) => (
-          <li
-            key={`${item.type}-${item.id}`}
-            className={`rounded-md border p-3 ${item.invalidated ? 'border-destructive/50' : ''}`}
-          >
+          <li key={`${item.type}-${item.id}`}>
             <strong>{item.type}</strong> · {item.id}
-            <p>{item.detail}</p>
             {item.at && (
-              <time dateTime={item.at}>
-                {new Date(item.at).toLocaleString('pt-BR')}
-              </time>
+              <small>{new Date(item.at).toLocaleString('pt-BR')}</small>
             )}
+            <p className="purchase-detail-description">{item.detail}</p>
           </li>
         ))}
       </ol>
@@ -417,8 +520,11 @@ function PurchasesPage() {
 
   function selectPurchase(purchaseId, openAnalysis = false) {
     const changed = purchaseId !== selectedId
+    if (changed) traceRequestRef.current += 1
     setSelectedId(purchaseId)
     setApproving(openAnalysis)
+    setDetailsOpen(!openAnalysis)
+    setCreating(false)
     setEditing(false)
     setExplanation(null)
     setRejectionReason('')
@@ -445,21 +551,20 @@ function PurchasesPage() {
     try {
       const purchase = await requestPurchases('', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        body: {
           requesterId: actorId,
           supplierId: fields.get('supplierId'),
           amountCents: parseBrlToCents(fields.get('amountBrl')),
           description: fields.get('description'),
           businessJustification: fields.get('businessJustification'),
-        }),
+        },
       })
       setPurchases((current) => [...current, purchase])
-      setSelectedId(purchase.id)
+      selectPurchase(purchase.id)
       setMessage('Compra cadastrada.')
       form.reset()
     } catch (cause) {
-      setError(cause.message)
+      setCreateError(operationErrorMessage(cause))
     } finally {
       setSaving(false)
     }
@@ -473,20 +578,18 @@ function PurchasesPage() {
         `/${encodeURIComponent(selected.id)}/approvals`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ actorId }),
+          body: { actorId },
         },
       )
       updatePurchase(result.purchase)
       setMessage('Compra aprovada.')
       setApproving(false)
+      setDetailsOpen(true)
       await refreshTrace(selected.id)
     } catch (cause) {
-      setError(cause.message)
-      if (cause.code === 'SELF_APPROVAL_FORBIDDEN') {
+      setDecisionError(operationErrorMessage(cause))
+      if (cause?.code === 'SELF_APPROVAL_FORBIDDEN') {
         setErrorDetails(cause.details)
-        setApproving(false)
-        setExplanation('R02')
         await refreshTrace(selected.id)
       }
     } finally {
@@ -504,15 +607,15 @@ function PurchasesPage() {
         `/${encodeURIComponent(selected.id)}`,
         {
           method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+          body: {
             actorId,
             amountCents: parseBrlToCents(fields.get('amountBrl')),
-          }),
+          },
         },
       )
       updatePurchase(result.purchase)
       setEditing(false)
+      setDetailsOpen(!result.invalidatedApproval)
       await refreshTrace(selected.id)
       if (result.invalidatedApproval) setExplanation('R01')
       setMessage(
@@ -521,7 +624,7 @@ function PurchasesPage() {
           : 'Valor atualizado.',
       )
     } catch (cause) {
-      setError(cause.message)
+      setEditError(operationErrorMessage(cause))
     } finally {
       setSaving(false)
     }
@@ -535,591 +638,907 @@ function PurchasesPage() {
         `/${encodeURIComponent(selected.id)}/rejection`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ actorId, reason: rejectionReason }),
+          body: { actorId, reason: rejectionReason },
         },
       )
       updatePurchase(result.purchase)
       setApproving(false)
+      setDetailsOpen(true)
       setRejectionReason('')
       setMessage(
         'Compra rejeitada. A decisão foi registrada na auditoria demonstrativa.',
       )
       await refreshTrace(selected.id)
     } catch (cause) {
-      setError(cause.message)
+      setDecisionError(operationErrorMessage(cause))
     } finally {
       setSaving(false)
     }
   }
 
   return (
-    <section className="mx-auto max-w-7xl space-y-6 pb-10">
-      <header className="space-y-1">
-        <p className="text-xs font-semibold uppercase tracking-widest text-primary">
-          Gestão de compras
-        </p>
-        <h1 className="text-3xl font-semibold tracking-tight">Compras</h1>
-        <p className="text-sm text-muted-foreground">
-          Cadastre e acompanhe solicitações. A identidade usada aqui é
-          demonstrativa, sem autenticação ou autorização real.
-        </p>
-      </header>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Ator ativo nesta demonstração</CardTitle>
-          <CardDescription>
-            A troca vale somente para Compras. Não altera a identidade global
-            nem autentica o usuário.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          <label className="grid max-w-xl gap-1 text-sm">
-            Alternar ator demonstrativo
-            <select
-              className="min-w-0 w-full rounded-md border p-2"
-              value={actorId}
-              onChange={(event) => {
-                setActorId(event.target.value)
-                setApproving(false)
-                setEditing(false)
-                setExplanation(null)
-                setRejectionReason('')
-                setOnlyMine(false)
+    <section className="purchase-page">
+      <PageHeader
+        eyebrow="Gestão de compras"
+        title="Compras"
+        description="Acompanhe solicitações, aprovações e alterações com rastreabilidade."
+        actions={
+          activeActor?.canRequest && (
+            <Button
+              type="button"
+              className="purchase-primary"
+              onClick={() => {
                 clearFeedback()
+                setCreating(true)
               }}
-              disabled={actorsLoading || saving || !actors.length}
             >
-              {actors.map((actor) => (
-                <option key={actor.id} value={actor.id}>
-                  {actor.name} · {actor.id} ·{' '}
-                  {demoRoleLabels[actor.role] ?? actor.role}
-                </option>
-              ))}
-            </select>
-          </label>
-          {actorsLoading && (
-            <p role="status">Carregando atores demonstrativos…</p>
-          )}
-          {actorsError && <p role="alert">{actorsError}</p>}
-          {activeActor && (
-            <p className="text-sm text-muted-foreground">
-              {demoRoleLabels[activeActor.role]}. Os pedidos e registros
-              permanecem na sessão ao alternar.
-            </p>
-          )}
-        </CardContent>
-      </Card>
+              <Plus size={18} /> Nova compra
+            </Button>
+          )
+        }
+      />
 
-      {activeActor && (
-        <Card className={isApprover ? 'border-primary/50' : undefined}>
-          <CardHeader>
-            <CardTitle>
-              {isAuditor
-                ? 'Consulta de governança de compras'
-                : isApprover
-                  ? 'Central de aprovações'
-                  : 'Minhas solicitações'}
-            </CardTitle>
-            <CardDescription>
-              {isAuditor
-                ? 'Consulte decisões vigentes e invalidadas, alertas e eventos do pedido selecionado. Este perfil não pode modificar compras.'
-                : isApprover
-                  ? 'Analise primeiro as solicitações pendentes. A decisão é registrada em nome do ator demonstrativo ativo.'
-                  : 'Cadastre uma solicitação, acompanhe o estado e consulte o histórico de decisões.'}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-3">
-            {isApprover && (
-              <Button
-                type="button"
-                onClick={() => updateSearchParam('aba', 'pendentes', 'todos')}
-              >
-                Ver solicitações pendentes ({pendingCount})
-              </Button>
-            )}
-            {activeActor.canRequest && (
-              <>
-                <Button
-                  type="button"
-                  onClick={() => {
-                    createFormRef.current?.scrollIntoView({
-                      behavior: 'smooth',
-                    })
-                    createFormRef.current?.querySelector('input')?.focus()
-                  }}
-                >
-                  Nova solicitação
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  aria-pressed={onlyMine}
-                  onClick={() => setOnlyMine((current) => !current)}
-                >
-                  {onlyMine
-                    ? 'Mostrar todas as compras'
-                    : 'Minhas solicitações'}
-                </Button>
-              </>
-            )}
-            {isAuditor && (
-              <p className="text-sm text-muted-foreground">
-                Selecione uma compra para examinar sua linha do tempo. Os
-                registros exibidos pertencem somente à feature de Compras.
-              </p>
-            )}
-            {activeActor.role === 'requester_approver' && (
-              <p className="text-sm text-muted-foreground">
-                Aprovações de terceiros são permitidas nesta demonstração.
-                Tentar aprovar uma solicitação própria aciona a R02 no backend.
-              </p>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-      <div
-        className="grid gap-3 sm:grid-cols-3"
-        aria-label="Indicadores de compras"
-      >
+      <section className="purchase-metrics" aria-label="Indicadores de compras">
         {[
           [
-            isApprover ? 'Aguardando análise' : 'Total',
-            isApprover ? pendingCount : purchases.length,
+            'Total de compras',
+            purchases.length,
+            'Pedidos registrados',
+            ShoppingCart,
+            '',
+          ],
+          ['Pendentes', pendingCount, 'Aguardando aprovação', Clock3, 'amber'],
+          [
+            'Aprovadas',
+            approvedCount,
+            'Aprovação válida',
+            CheckCircle2,
+            'green',
           ],
           [
-            isApprover ? 'Aprovadas' : 'Pendentes',
-            isApprover ? approvedCount : pendingCount,
+            'Nova aprovação',
+            historyLoading || historyError ? '—' : reapprovalIds.size,
+            'Após alteração de valor',
+            RefreshCw,
+            'red',
           ],
-          [
-            isApprover ? 'Necessitam de reaprovação' : 'Aprovadas',
-            isApprover
-              ? historyLoading || historyError
-                ? '—'
-                : reapprovalIds.size
-              : approvedCount,
-          ],
-        ].map(([label, value]) => (
-          <Card key={label}>
-            <CardContent className="p-4">
-              <p className="text-sm text-muted-foreground">{label}</p>
-              <p className="text-2xl font-semibold">{value}</p>
-            </CardContent>
-          </Card>
+        ].map(([label, value, subtitle, Icon, tone]) => (
+          <article className="purchase-metric" key={label}>
+            <div>
+              <div className="caption">{label}</div>
+              <strong>
+                {typeof value === 'number'
+                  ? String(value).padStart(2, '0')
+                  : value}
+              </strong>
+              <small>{subtitle}</small>
+            </div>
+            <div className={'purchase-metric-icon ' + tone}>
+              <Icon size={20} aria-hidden="true" />
+            </div>
+          </article>
         ))}
-      </div>
+      </section>
 
-      {isApprover && historyError && (
-        <p role="alert" className="text-sm text-destructive">
+      {historyError && (
+        <p role="alert" className="purchase-message error">
           {historyError} O indicador de reaprovação está indisponível.
         </p>
       )}
-
-      {activeActor?.canRequest && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Nova solicitação de compra</CardTitle>
-            <CardDescription>
-              O solicitante é o ator demonstrativo ativo. Informe o fornecedor e
-              o valor em reais.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form
-              ref={createFormRef}
-              key={actorId}
-              onSubmit={handleCreate}
-              className="grid max-w-xl gap-3"
-            >
-              <p className="text-sm">
-                Solicitante: {activeActor.name} ({activeActor.id})
-              </p>
-              <label className="grid gap-1 text-sm">
-                ID do fornecedor
-                <input
-                  className="rounded-md border p-2"
-                  name="supplierId"
-                  placeholder="SUP-001"
-                  required
-                />
-              </label>
-              <label className="grid gap-1 text-sm">
-                Valor (R$)
-                <input
-                  className="rounded-md border p-2"
-                  name="amountBrl"
-                  type="text"
-                  inputMode="decimal"
-                  placeholder="125,00"
-                  required
-                />
-              </label>
-              <label className="grid gap-1 text-sm">
-                Descrição (opcional no contrato atual)
-                <input className="rounded-md border p-2" name="description" />
-              </label>
-              <label className="grid gap-1 text-sm">
-                Justificativa comercial (opcional no contrato atual)
-                <textarea
-                  className="rounded-md border p-2"
-                  name="businessJustification"
-                  rows={3}
-                />
-              </label>
-              <p className="text-sm text-muted-foreground">
-                SUP-001 é um ID de fornecedor de exemplo. A prévia usa dados em
-                memória, sem consultar o Supabase.
-              </p>
-              <Button type="submit" disabled={loading || saving}>
-                {saving ? 'Aguarde…' : 'Cadastrar compra'}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-      )}
-
       {error && (
-        <p
-          role="alert"
-          className="rounded-md border border-destructive p-3 text-destructive"
-        >
+        <p role="alert" className="purchase-message error">
           {error}
-          {errorDetails && (
-            <span className="mt-1 block text-sm">
-              Alerta: {errorDetails.alertId}; evento de auditoria:{' '}
-              {errorDetails.auditEventId}.
-            </span>
-          )}
         </p>
       )}
       {message && (
-        <p role="status" className="rounded-md border p-3">
+        <p role="status" className="purchase-toast">
           {message}
         </p>
       )}
-      {loading && <p role="status">Carregando compras…</p>}
+      {loading && (
+        <p role="status" className="purchase-message">
+          Carregando compras…
+        </p>
+      )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            {isApprover ? 'Solicitações para análise' : 'Solicitações'}
-          </CardTitle>
-          <CardDescription>
-            {isApprover
-              ? 'Pendências aparecem primeiro na ordenação por cadastro. Abra a análise para decidir com o histórico disponível.'
-              : 'Consulte e filtre os pedidos cadastrados nesta demonstração.'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          <div
-            aria-label="Situação das compras"
-            className="flex flex-wrap gap-2 border-b pb-4"
-          >
-            {[
-              ['todos', 'Todos os pedidos'],
-              ['pendentes', 'Pendentes'],
-              ['aprovados', 'Aprovados'],
-              ['rejeitados', 'Rejeitados'],
-            ].map(([value, label]) => (
-              <Button
-                key={value}
-                type="button"
-                variant={statusFilter === value ? 'default' : 'ghost'}
-                aria-current={statusFilter === value ? 'page' : undefined}
-                onClick={() => updateSearchParam('aba', value, 'todos')}
-              >
-                {label}
-              </Button>
-            ))}
+      <section className="purchase-card" aria-label="Pedidos de compra">
+        <div className="purchase-card-top">
+          <div>
+            <h2>Pedidos de compra</h2>
+            <p>Gerencie os pedidos e acompanhe o status de aprovação.</p>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="grid gap-1 text-sm">
-              Buscar ID, fornecedor ou solicitante
-              <input
-                className="rounded-md border p-2"
-                value={query}
-                onChange={(event) =>
-                  updateSearchParam('busca', event.target.value, '')
-                }
-              />
-            </label>
-            <label className="grid gap-1 text-sm">
-              Ordenar
-              <select
-                className="rounded-md border p-2"
-                value={sortBy}
-                onChange={(event) =>
-                  updateSearchParam('ordem', event.target.value, 'recent')
-                }
-              >
-                <option value="recent">Cadastro mais recente</option>
-                <option value="amount-asc">Menor valor</option>
-                <option value="amount-desc">Maior valor</option>
-              </select>
-            </label>
-          </div>
-
-          {!loading && visiblePurchases.length === 0 && (
-            <p
-              role="status"
-              className="rounded-md border border-dashed p-6 text-sm text-muted-foreground"
+          <span className="purchase-tag">R01 · R02</span>
+        </div>
+        <div className="purchase-tabs" aria-label="Filtrar por status">
+          {tabItems.map(([value, label, count]) => (
+            <button
+              key={value}
+              type="button"
+              className={statusFilter === value ? 'active' : ''}
+              aria-pressed={statusFilter === value}
+              onClick={() => {
+                updateSearchParam('aba', value, 'todos')
+                setPage(1)
+              }}
             >
-              Nenhuma compra corresponde à consulta atual.
-            </p>
-          )}
-          <ul className="grid gap-3 md:grid-cols-2">
-            {visiblePurchases.map((purchase) => (
-              <li key={purchase.id}>
-                <button
-                  type="button"
-                  aria-pressed={selectedId === purchase.id}
-                  onClick={() => selectPurchase(purchase.id)}
-                  disabled={saving}
-                  className="w-full space-y-1 rounded-lg border bg-background p-4 text-left transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary aria-pressed:border-primary"
-                >
-                  <span className="block font-medium">{purchase.id}</span>
-                  <span className="block">
-                    ID do fornecedor: {purchase.supplierId}
-                  </span>
-                  <span className="block">
-                    Valor: {formatBrl(purchase.amountCents)}
-                  </span>
-                  <span className="block text-sm">
-                    {statusLabel(purchase.status)}
-                  </span>
-                  {purchase.status === 'pending_approval' &&
-                    reapprovalIds.has(purchase.id) && (
-                      <span className="block font-medium text-destructive">
-                        R01 · nova aprovação necessária
-                      </span>
-                    )}
-                </button>
-                {isApprover && purchase.status === 'pending_approval' && (
-                  <Button
-                    type="button"
-                    className="mt-2 w-full"
-                    variant="outline"
-                    onClick={() => selectPurchase(purchase.id, true)}
-                    disabled={saving}
-                  >
-                    {purchase.requesterId === actorId
-                      ? 'Demonstrar bloqueio R02'
-                      : 'Analisar solicitação'}
-                  </Button>
-                )}
-              </li>
+              {label}
+              <span className="count">{count}</span>
+            </button>
+          ))}
+        </div>
+        <div className="purchase-filters">
+          <label className="purchase-search">
+            <Search aria-hidden="true" />
+            <Input
+              aria-label="Buscar pedidos"
+              type="search"
+              placeholder="Buscar por pedido, fornecedor..."
+              value={query}
+              onChange={(event) => {
+                updateSearchParam('busca', event.target.value, '')
+                setPage(1)
+              }}
+            />
+          </label>
+          <select
+            aria-label="Filtrar fornecedor"
+            value={supplierFilter}
+            onChange={(event) => {
+              setSupplierFilter(event.target.value)
+              setPage(1)
+            }}
+          >
+            <option value="">Todos os fornecedores</option>
+            {supplierIds.map((id) => (
+              <option key={id} value={id}>
+                {supplierLabel(id)}
+              </option>
             ))}
-          </ul>
-        </CardContent>
-      </Card>
+          </select>
+          <select
+            aria-label="Ordenar compras"
+            value={sortBy}
+            onChange={(event) => {
+              updateSearchParam('ordem', event.target.value, 'recent')
+              setPage(1)
+            }}
+          >
+            <option value="recent">Mais recentes</option>
+            <option value="oldest">Mais antigas</option>
+            <option value="amount-desc">Maior valor</option>
+            <option value="amount-asc">Menor valor</option>
+          </select>
+          <button
+            type="button"
+            className="purchase-ghost"
+            onClick={() => {
+              setSearchParams(new URLSearchParams())
+              setSupplierFilter('')
+              setOnlyMine(false)
+              setPage(1)
+            }}
+          >
+            Limpar filtros
+          </button>
+          {activeActor?.canRequest && (
+            <button
+              type="button"
+              className="purchase-ghost"
+              aria-pressed={onlyMine}
+              onClick={() => {
+                setOnlyMine((current) => !current)
+                setPage(1)
+              }}
+            >
+              {onlyMine ? 'Todas as compras' : 'Minhas solicitações'}
+            </button>
+          )}
+        </div>
+        <div className="purchase-table-wrap">
+          <table className="purchase-table">
+            <thead>
+              <tr>
+                <th>Pedido</th>
+                <th>Fornecedor</th>
+                <th>Solicitante</th>
+                <th>Valor total</th>
+                <th>Status</th>
+                <th>Políticas</th>
+                <th>Data</th>
+                <th>Ações</th>
+              </tr>
+            </thead>
+            <tbody>
+              {displayedPurchases.map((purchase) => {
+                const requester = actors.find(
+                  (actor) => actor.id === purchase.requesterId,
+                )
+                const requesterName = requester?.name ?? purchase.requesterId
+                const needsReapproval = reapprovalIds.has(purchase.id)
+                const state =
+                  needsReapproval && purchase.status === 'pending_approval'
+                    ? 'reapproval'
+                    : purchase.status === 'pending_approval'
+                      ? 'pending'
+                      : purchase.status
+                const policyCodes =
+                  purchase.id === selectedId && trace?.alerts
+                    ? [
+                        ...new Set(
+                          trace.alerts.map((alert) => alert.policyCode),
+                        ),
+                      ]
+                    : needsReapproval
+                      ? ['R01']
+                      : []
+                return (
+                  <tr key={purchase.id}>
+                    <td>
+                      <span className="purchase-order-id">{purchase.id}</span>
+                      <span
+                        className="purchase-description"
+                        title={purchase.description || ''}
+                      >
+                        {purchase.description || 'Sem descrição'}
+                      </span>
+                    </td>
+                    <td title={purchase.supplierId}>
+                      {supplierName(purchase.supplierId) ??
+                        unknownSupplierLabel}
+                      <span className="purchase-description">
+                        {purchase.supplierId}
+                      </span>
+                    </td>
+                    <td>
+                      <span className="purchase-person">
+                        <span className="purchase-avatar" aria-hidden="true">
+                          {requesterName
+                            .split(' ')
+                            .slice(0, 2)
+                            .map((part) => part[0])
+                            .join('')}
+                        </span>
+                        {requesterName}
+                      </span>
+                    </td>
+                    <td className="purchase-money">
+                      {formatBrl(purchase.amountCents)}
+                    </td>
+                    <td>
+                      <span className={'purchase-status ' + state}>
+                        {state === 'approved' ? (
+                          <CheckCircle2 aria-hidden="true" />
+                        ) : state === 'reapproval' ? (
+                          <RefreshCw aria-hidden="true" />
+                        ) : (
+                          <Clock3 aria-hidden="true" />
+                        )}
+                        {state === 'reapproval'
+                          ? 'Nova aprovação'
+                          : statusLabel(purchase.status)}
+                      </span>
+                    </td>
+                    <td>
+                      <span
+                        className={
+                          'purchase-policy ' +
+                          (policyCodes.length ? 'warn' : '')
+                        }
+                      >
+                        {policyCodes.length ? (
+                          <AlertTriangle aria-hidden="true" />
+                        ) : (
+                          <ShieldCheck aria-hidden="true" />
+                        )}
+                        {policyCodes.length
+                          ? policyCodes.join(' · ')
+                          : 'Não disponível'}
+                      </span>
+                    </td>
+                    <td>
+                      {purchase.createdAt
+                        ? new Date(purchase.createdAt).toLocaleDateString(
+                            'pt-BR',
+                          )
+                        : '—'}
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="purchase-row-action"
+                        aria-label={'Visualizar ' + purchase.id}
+                        onClick={() => selectPurchase(purchase.id)}
+                        disabled={saving}
+                      >
+                        <Eye aria-hidden="true" /> Detalhes
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        {!loading && displayedPurchases.length === 0 && (
+          <div className="purchase-empty" role="status">
+            <Search aria-hidden="true" />
+            <strong>Nenhum pedido encontrado</strong>
+            Altere os filtros ou cadastre uma nova compra.
+          </div>
+        )}
+        <div className="purchase-table-foot">
+          <span>
+            {visiblePurchases.length
+              ? 'Exibindo ' +
+                (pageStart + 1) +
+                '–' +
+                Math.min(pageStart + pageSize, visiblePurchases.length) +
+                ' de ' +
+                visiblePurchases.length +
+                ' pedidos'
+              : '0 pedidos encontrados'}
+          </span>
+          <div className="purchase-pager">
+            <button
+              type="button"
+              aria-label="Página anterior"
+              disabled={currentPage === 1}
+              onClick={() => setPage(currentPage - 1)}
+            >
+              <ChevronLeft size={15} />
+            </button>
+            <button
+              type="button"
+              className="current"
+              aria-label="Página atual"
+              disabled
+            >
+              {currentPage} / {totalPages}
+            </button>
+            <button
+              type="button"
+              aria-label="Próxima página"
+              disabled={currentPage === totalPages}
+              onClick={() => setPage(currentPage + 1)}
+            >
+              <ChevronRight size={15} />
+            </button>
+          </div>
+        </div>
+      </section>
 
-      {selected && (
-        <Card role="region" aria-label="Detalhes da compra">
-          <CardHeader>
-            <CardTitle>Detalhes da compra</CardTitle>
-            <CardDescription>Pedido {selected.id}</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm">
-            <p>ID: {selected.id}</p>
-            <p>ID do solicitante: {selected.requesterId}</p>
-            <p>ID do fornecedor: {selected.supplierId}</p>
-            <p>Valor: {formatBrl(selected.amountCents)}</p>
-            {selected.description && <p>Descrição: {selected.description}</p>}
-            {selected.businessJustification && (
-              <p>Justificativa: {selected.businessJustification}</p>
-            )}
-            <p>Situação: {statusLabel(selected.status)}</p>
-            {canEditSelected && (
+      <div className="purchase-demo-controls">
+        <div className="purchase-demo-user">
+          <label htmlFor="purchase-actor">Usuário de teste</label>
+          <select
+            id="purchase-actor"
+            aria-label="Alternar ator demonstrativo"
+            value={actorId}
+            onChange={(event) => {
+              traceRequestRef.current += 1
+              setTrace(null)
+              setTraceError('')
+              setTraceLoading(Boolean(selectedId))
+              setActorId(event.target.value)
+              setCreating(false)
+              setDetailsOpen(false)
+              setApproving(false)
+              setEditing(false)
+              setExplanation(null)
+              setRejectionReason('')
+              setOnlyMine(false)
+              clearFeedback()
+            }}
+            disabled={actorsLoading || saving || !actors.length}
+          >
+            {actors.map((actor) => (
+              <option key={actor.id} value={actor.id}>
+                {actor.name} · {actor.id}
+              </option>
+            ))}
+          </select>
+          {activeActor && (
+            <small>
+              {demoRoleLabels[activeActor.role] ?? activeActor.role} · Simulação
+            </small>
+          )}
+          {actorsLoading && <small role="status">Carregando atores…</small>}
+          {actorsError && <small role="alert">{actorsError}</small>}
+        </div>
+        <div className="purchase-hint">
+          <Info aria-hidden="true" />
+          Protótipo interativo · Dados fictícios. Alterações ficam apenas nesta
+          sessão de demonstração; não há autenticação real.
+        </div>
+      </div>
+
+      {creating && activeActor?.canRequest && (
+        <PurchaseModal
+          title="Nova compra"
+          subtitle="Registre uma solicitação para avaliação e aprovação."
+          onClose={() => setCreating(false)}
+          busy={saving}
+          footer={
+            <>
               <Button
-                ref={editButtonRef}
                 type="button"
                 variant="outline"
-                onClick={() => setEditing(true)}
-                disabled={saving || selected.status === 'rejected'}
+                className="purchase-outline"
+                onClick={() => setCreating(false)}
+                disabled={saving}
               >
-                Editar valor
+                Cancelar
               </Button>
-            )}
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setExplanation('R01')}
-            >
-              Entenda a R01
-            </Button>
-            {selected.status === 'pending_approval' && canDecideSelected && (
-              <div className="grid max-w-sm gap-2">
-                <p>
-                  Decisão como {activeActor.name} ({actorId})
-                </p>
-                <Button
-                  type="button"
-                  onClick={() => setApproving(true)}
-                  disabled={saving}
-                >
-                  Revisar aprovação
-                </Button>
+              <Button
+                type="submit"
+                form="purchase-create-form"
+                className="purchase-primary"
+                disabled={
+                  saving ||
+                  suppliersLoading ||
+                  (suppliersError && !supplierManualMode) ||
+                  (!suppliersError && suppliers.length === 0)
+                }
+              >
+                Criar compra
+              </Button>
+            </>
+          }
+        >
+          {createError && (
+            <p role="alert" className="purchase-message error">
+              {createError}
+            </p>
+          )}
+          <form
+            id="purchase-create-form"
+            ref={createFormRef}
+            key={actorId}
+            onSubmit={handleCreate}
+            className="purchase-form-grid"
+          >
+            <label className="purchase-field purchase-full">
+              Solicitante
+              <Input value={activeActor.name} readOnly />
+              <small>Usuário selecionado na demonstração.</small>
+            </label>
+            <label className="purchase-field">
+              Fornecedor *
+              {suppliersLoading ? (
+                <small role="status">Carregando fornecedores…</small>
+              ) : supplierManualMode ? (
+                <>
+                  <Input
+                    name="supplierId"
+                    placeholder="ID do fornecedor"
+                    required
+                  />
+                  <small role="alert">
+                    Catálogo indisponível nesta prévia. Informe um ID para o
+                    fluxo demonstrativo; a existência não será verificada.
+                  </small>
+                </>
+              ) : suppliersError ? (
+                <small role="alert">
+                  Não foi possível consultar fornecedores. Cadastro
+                  indisponível:
+                  {` ${suppliersError}`}
+                </small>
+              ) : suppliers.length === 0 ? (
+                <small role="status">Nenhum fornecedor cadastrado.</small>
+              ) : (
+                <>
+                  <Input
+                    type="search"
+                    aria-label="Pesquisar fornecedor para cadastro"
+                    placeholder="Pesquisar fornecedor"
+                    value={supplierSearch}
+                    onChange={(event) => setSupplierSearch(event.target.value)}
+                  />
+                  <select name="supplierId" required defaultValue="">
+                    <option value="">Selecione um fornecedor</option>
+                    {suppliers
+                      .filter((supplier) =>
+                        `${supplier.name} ${supplier.id}`
+                          .toLocaleLowerCase('pt-BR')
+                          .includes(supplierSearch.toLocaleLowerCase('pt-BR')),
+                      )
+                      .map((supplier) => (
+                        <option key={supplier.id} value={supplier.id}>
+                          {supplier.name} · {supplier.id}
+                        </option>
+                      ))}
+                  </select>
+                </>
+              )}
+            </label>
+            <label className="purchase-field">
+              Valor total (R$) *
+              <Input
+                name="amountBrl"
+                inputMode="decimal"
+                placeholder="0,00"
+                required
+              />
+              <small>Use vírgula para os centavos, por exemplo 12,50.</small>
+            </label>
+            <label className="purchase-field purchase-full">
+              Descrição (opcional no contrato atual)
+              <Input
+                name="description"
+                placeholder="Ex.: Licenças de software"
+              />
+            </label>
+            <label className="purchase-field purchase-full">
+              Justificativa de negócio (opcional no contrato atual)
+              <textarea
+                name="businessJustification"
+                placeholder="Descreva a necessidade da compra"
+              />
+            </label>
+          </form>
+        </PurchaseModal>
+      )}
+
+      {detailsOpen && selected && (
+        <PurchaseModal
+          title={selected.id}
+          subtitle="Detalhes do pedido e trilha de auditoria."
+          onClose={() => setDetailsOpen(false)}
+          wide
+          footer={
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                className="purchase-outline"
+                onClick={() => setDetailsOpen(false)}
+              >
+                Fechar
+              </Button>
+              {canEditSelected && selected.status !== 'rejected' && (
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setExplanation('R02')}
+                  className="purchase-outline"
+                  onClick={() => {
+                    clearFeedback()
+                    setDetailsOpen(false)
+                    setEditing(true)
+                  }}
                 >
-                  Entenda a R02
+                  Alterar valor
                 </Button>
-              </div>
-            )}
-            {selected.status === 'pending_approval' &&
-              activeActor &&
-              !canDecideSelected && (
-                <p className="text-muted-foreground">
-                  Este perfil não possui permissão demonstrativa para aprovar ou
-                  rejeitar. A API também valida essa restrição.
-                </p>
               )}
-            <div className="space-y-3 border-t pt-4">
-              <h3 className="font-semibold">Histórico e linha do tempo</h3>
-              {traceContent}
+              {selected.status === 'pending_approval' && canDecideSelected && (
+                <Button
+                  type="button"
+                  className="purchase-primary"
+                  onClick={() => {
+                    clearFeedback()
+                    setDetailsOpen(false)
+                    setApproving(true)
+                  }}
+                >
+                  {selected.requesterId === actorId
+                    ? 'Demonstrar R02'
+                    : 'Aprovar compra'}
+                </Button>
+              )}
+            </>
+          }
+        >
+          <div className="flex flex-wrap gap-2">
+            <span
+              className={
+                'purchase-status ' +
+                (selected.status === 'pending_approval'
+                  ? 'pending'
+                  : selected.status)
+              }
+            >
+              {statusLabel(selected.status)}
+            </span>
+            {reapprovalIds.has(selected.id) && (
+              <span className="purchase-status reapproval">
+                R01 · Nova aprovação
+              </span>
+            )}
+          </div>
+          <div className="purchase-detail-grid">
+            <div>
+              <small>Fornecedor</small>
+              <strong>{supplierLabel(selected.supplierId)}</strong>
             </div>
-          </CardContent>
-        </Card>
+            <div>
+              <small>Solicitante</small>
+              <strong>
+                {actors.find((actor) => actor.id === selected.requesterId)
+                  ?.name ?? selected.requesterId}
+              </strong>
+            </div>
+            <div>
+              <small>Valor total</small>
+              <strong>{formatBrl(selected.amountCents)}</strong>
+            </div>
+            <div>
+              <small>Data de criação</small>
+              <strong>
+                {selected.createdAt
+                  ? new Date(selected.createdAt).toLocaleString('pt-BR')
+                  : 'Não disponível'}
+              </strong>
+            </div>
+          </div>
+          <h3 className="purchase-section-title">Descrição</h3>
+          <p className="purchase-detail-description">
+            {selected.description || 'Não informada'}
+          </p>
+          <h3 className="purchase-section-title">Justificativa de negócio</h3>
+          <p className="purchase-detail-description">
+            {selected.businessJustification || 'Não informada'}
+          </p>
+          <h3 className="purchase-section-title">Aprovação</h3>
+          {reapprovalIds.has(selected.id) ? (
+            <p className="purchase-message warn">
+              <AlertTriangle size={17} /> R01 · Nova aprovação necessária após
+              alteração de valor.
+            </p>
+          ) : selected.status === 'approved' ? (
+            <p className="purchase-message">
+              <CheckCircle2 size={17} /> Aprovação vigente; consulte o histórico
+              abaixo.
+            </p>
+          ) : (
+            <p className="purchase-message">
+              <Clock3 size={17} />{' '}
+              {selected.status === 'rejected'
+                ? 'Solicitação rejeitada no fluxo demonstrativo.'
+                : 'Aguardando aprovação por outro usuário.'}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              className="purchase-info"
+              onClick={() => {
+                setDetailsOpen(false)
+                setExplanation('R01')
+              }}
+            >
+              Entenda a R01
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              className="purchase-info"
+              onClick={() => {
+                setDetailsOpen(false)
+                setExplanation('R02')
+              }}
+            >
+              Entenda a R02
+            </Button>
+          </div>
+          <h3 className="purchase-section-title">Histórico de eventos</h3>
+          <div role="region" aria-label="Histórico da compra">
+            {traceContent}
+          </div>
+          {isAuditor && (
+            <p className="purchase-detail-description">
+              Perfil auditor: somente consulta.
+            </p>
+          )}
+        </PurchaseModal>
       )}
 
       {approving && selected && (
         <PurchaseModal
-          title="Analisar solicitação"
+          title="Aprovar compra"
+          subtitle={selected.id + ' · ' + formatBrl(selected.amountCents)}
           onClose={() => setApproving(false)}
           busy={saving}
-        >
-          <div className="space-y-2 text-sm">
-            <p>Pedido: {selected.id}</p>
-            <p>Solicitante: {selected.requesterId}</p>
-            <p>Fornecedor: {selected.supplierId}</p>
-            <p>Descrição: {selected.description || 'Não informada'}</p>
-            <p>
-              Justificativa comercial:{' '}
-              {selected.businessJustification || 'Não informada'}
-            </p>
-            <p className="font-semibold">
-              Valor solicitado: {formatBrl(selected.amountCents)}
-            </p>
-            <p>Estado: {statusLabel(selected.status)}</p>
-            <p>
-              Decisão por: {activeActor.name} ({actorId}), ator demonstrativo.
-            </p>
-          </div>
-          <section
-            aria-label="Histórico para análise"
-            className="my-4 max-h-48 space-y-2 overflow-y-auto border-y py-3 text-sm"
-          >
-            <h3 className="font-semibold">Histórico, alertas e eventos</h3>
-            {traceContent}
-          </section>
-          {actorId === selected.requesterId && (
-            <p role="alert" className="mb-4 text-destructive">
-              R02: o solicitante não pode aprovar a própria compra. A tentativa
-              será registrada.
-            </p>
-          )}
-          <Button
-            type="button"
-            onClick={handleApprove}
-            disabled={saving || traceLoading}
-          >
-            {saving ? 'Processando…' : 'Aprovar solicitação'}
-          </Button>
-          {actorId !== selected.requesterId && (
+          footer={
             <>
-              <label className="mt-4 grid gap-1 text-sm">
-                Motivo da rejeição (opcional no fluxo provisório)
-                <textarea
-                  className="rounded-md border p-2"
-                  rows={3}
-                  value={rejectionReason}
-                  onChange={(event) => setRejectionReason(event.target.value)}
-                />
-              </label>
               <Button
                 type="button"
                 variant="outline"
+                className="purchase-outline"
+                onClick={() => {
+                  setApproving(false)
+                  setDetailsOpen(true)
+                }}
+                disabled={saving}
+              >
+                Voltar
+              </Button>
+              <Button
+                type="button"
+                className="purchase-primary"
+                onClick={handleApprove}
+                disabled={saving || traceLoading}
+              >
+                {saving
+                  ? 'Processando…'
+                  : selected.requesterId === actorId
+                    ? 'Confirmar tentativa'
+                    : 'Confirmar aprovação'}
+              </Button>
+            </>
+          }
+        >
+          {decisionError && (
+            <p role="alert" className="purchase-message error">
+              {decisionError}
+              {errorDetails && (
+                <span>
+                  Alerta: {errorDetails.alertId}; evento:{' '}
+                  {errorDetails.auditEventId}.
+                </span>
+              )}
+            </p>
+          )}
+          <div className="purchase-detail-grid">
+            <div>
+              <small>Solicitante</small>
+              <strong>
+                {actors.find((actor) => actor.id === selected.requesterId)
+                  ?.name ?? selected.requesterId}
+              </strong>
+            </div>
+            <div>
+              <small>Usuário atual</small>
+              <strong>
+                {activeActor?.name} ({actorId})
+              </strong>
+            </div>
+          </div>
+          {selected.requesterId === actorId && !decisionError ? (
+            <p className="purchase-message warn">
+              <AlertTriangle size={17} />
+              <span>
+                <strong>R02 · Segregação de funções.</strong> Confirmar a
+                tentativa demonstrará o bloqueio no backend.
+              </span>
+            </p>
+          ) : selected.requesterId !== actorId ? (
+            <p className="purchase-message">
+              <ShieldCheck size={17} />
+              Confirme a aprovação do valor atual. A decisão ficará no
+              histórico.
+            </p>
+          ) : null}
+          <h3 className="purchase-section-title">
+            Histórico, alertas e eventos
+          </h3>
+          <div role="region" aria-label="Histórico para análise">
+            {traceContent}
+          </div>
+          {selected.requesterId !== actorId && (
+            <div className="purchase-field">
+              <label htmlFor="purchase-rejection">
+                Motivo da rejeição (opcional no fluxo provisório)
+              </label>
+              <textarea
+                id="purchase-rejection"
+                value={rejectionReason}
+                onChange={(event) => setRejectionReason(event.target.value)}
+              />
+              <Button
+                type="button"
+                variant="destructive"
+                className="purchase-danger"
                 onClick={handleReject}
                 disabled={saving}
               >
                 Rejeitar solicitação (fluxo demonstrativo)
               </Button>
-            </>
-          )}
-        </PurchaseModal>
-      )}
-
-      {explanation && (
-        <PurchaseModal
-          title={`Política ${explanation}`}
-          onClose={() => setExplanation(null)}
-        >
-          <p>
-            {explanation === 'R01'
-              ? 'Ao mudar o valor de uma compra aprovada, a aprovação anterior perde a validade e uma nova aprovação é exigida. O caso gera alerta e evento de auditoria.'
-              : 'Uma tentativa de autoaprovação é bloqueada. A compra permanece pendente; alerta e evento são registrados antes da resposta de conflito.'}
-          </p>
-          {explanation === 'R02' && errorDetails && (
-            <p className="mt-3 text-sm">
-              Alerta {errorDetails.alertId}; evento {errorDetails.auditEventId}.
-            </p>
+            </div>
           )}
         </PurchaseModal>
       )}
 
       {editing && selected && (
-        <div
-          ref={editDialogRef}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="edit-purchase-title"
-          className="fixed inset-0 z-10 grid place-items-center bg-black/50 p-4"
+        <PurchaseModal
+          title="Alterar valor"
+          subtitle={selected.id + ' · ' + selected.supplierId}
+          onClose={() => setEditing(false)}
+          busy={saving}
+          footer={
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                className="purchase-outline"
+                onClick={() => {
+                  setEditing(false)
+                  setDetailsOpen(true)
+                }}
+                disabled={saving}
+              >
+                Voltar
+              </Button>
+              <Button
+                type="submit"
+                form="purchase-edit-form"
+                className="purchase-primary"
+                disabled={saving}
+              >
+                Salvar alteração
+              </Button>
+            </>
+          }
         >
+          {editError && (
+            <p role="alert" className="purchase-message error">
+              {editError}
+            </p>
+          )}
+          {selected.status === 'approved' && (
+            <p className="purchase-message warn">
+              <AlertTriangle size={17} />
+              <span>
+                <strong>R01 · Atenção.</strong> Alterar o valor invalidará a
+                aprovação atual e exigirá outra.
+              </span>
+            </p>
+          )}
           <form
+            id="purchase-edit-form"
             onSubmit={handleAmountChange}
-            className="grid w-full max-w-md gap-3 rounded-lg bg-card p-6 shadow-xl"
+            className="purchase-form-grid"
           >
-            <h2 id="edit-purchase-title" className="text-lg font-semibold">
-              Editar valor da compra
-            </h2>
-            <label className="grid gap-1 text-sm">
-              Novo valor (R$)
-              <input
-                className="rounded-md border p-2"
+            <label className="purchase-field">
+              Valor atual
+              <Input value={formatBrl(selected.amountCents)} readOnly />
+            </label>
+            <label className="purchase-field">
+              Novo valor (R$) *
+              <Input
                 name="amountBrl"
-                type="text"
                 inputMode="decimal"
                 defaultValue={centsToBrlInput(selected.amountCents)}
                 required
               />
             </label>
-            <p className="text-sm">
-              Alteração por {activeActor?.name} ({actorId}), ator demonstrativo
-              ativo.
-            </p>
-            <p className="text-sm text-muted-foreground">
-              Se a compra já foi aprovada, mudar o valor invalida a aprovação e
-              exige outra.
-            </p>
-            <div className="flex gap-2">
-              <Button type="submit" disabled={saving}>
-                Salvar valor
-              </Button>
-              <Button
-                type="button"
-                disabled={saving}
-                onClick={() => setEditing(false)}
-                variant="outline"
-              >
-                Cancelar
-              </Button>
-            </div>
           </form>
-        </div>
+        </PurchaseModal>
+      )}
+
+      {explanation && (
+        <PurchaseModal
+          title={'Política ' + explanation}
+          subtitle="Regras de governança de compras."
+          onClose={() => {
+            setExplanation(null)
+            setDetailsOpen(Boolean(selected))
+          }}
+          footer={
+            <Button
+              type="button"
+              variant="outline"
+              className="purchase-outline"
+              onClick={() => {
+                setExplanation(null)
+                setDetailsOpen(Boolean(selected))
+              }}
+            >
+              Voltar
+            </Button>
+          }
+        >
+          <p className="purchase-detail-description">
+            {explanation === 'R01'
+              ? 'Ao mudar o valor de uma compra aprovada, a aprovação anterior perde a validade e uma nova aprovação é exigida. O caso gera alerta e evento de auditoria.'
+              : 'Uma tentativa de autoaprovação é bloqueada. A compra permanece pendente; alerta e evento são registrados antes da resposta de conflito.'}
+          </p>
+          {explanation === 'R02' && errorDetails && (
+            <p className="purchase-message warn">
+              Alerta {errorDetails.alertId}; evento {errorDetails.auditEventId}.
+            </p>
+          )}
+        </PurchaseModal>
       )}
     </section>
   )

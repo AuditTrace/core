@@ -48,6 +48,26 @@ test('recusa cadastro sem fornecedor', async () => {
   assert.deepEqual(await repository.list(), [])
 })
 
+test('consulta a fonte de fornecedores antes de criar compra integrada', async () => {
+  const repository = createMemoryPurchaseStore()
+  const consulted = []
+  const service = createPurchaseService({
+    repository,
+    getSupplier: async (supplierId) => {
+      consulted.push(supplierId)
+      return supplierId === 'SUP-001' ? { id: supplierId } : null
+    },
+  })
+
+  await assert.rejects(
+    service.createPurchase({ ...validInput, supplierId: 'SUP-INVALID' }),
+    { code: 'SUPPLIER_NOT_FOUND' },
+  )
+  assert.deepEqual(await repository.list(), [])
+  await service.createPurchase(validInput)
+  assert.deepEqual(consulted, ['SUP-INVALID', 'SUP-001'])
+})
+
 test('consulta uma compra pelo ID e avisa quando ela não existe', async () => {
   const repository = createMemoryPurchaseStore()
   const service = createPurchaseService({ repository })

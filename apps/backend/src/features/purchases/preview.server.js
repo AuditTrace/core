@@ -7,6 +7,9 @@ const app = createPurchasesDemoApp()
 const backend = app.listen(3001, '127.0.0.1')
 const frontend = await createServer({
   root: fileURLToPath(new URL('../../../../frontend/', import.meta.url)),
+  define: {
+    'import.meta.env.VITE_PURCHASES_ISOLATED_DEMO': JSON.stringify('true'),
+  },
   server: {
     host: '127.0.0.1',
     port: 5174,

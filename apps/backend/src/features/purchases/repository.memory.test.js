@@ -41,3 +41,22 @@ test('recusa um ID duplicado e preserva a primeira compra', async () => {
   const purchase = await repository.get('PO-001')
   assert.equal(purchase.amountCents, 12500)
 })
+
+test('rejeição não permite que o retorno altere o registro armazenado', async () => {
+  const repository = createMemoryPurchaseStore()
+  await repository.insert({
+    id: 'PO-001',
+    amountCents: 12500,
+    status: 'pending_approval',
+  })
+
+  const rejected = await repository.reject({ purchaseId: 'PO-001' })
+  rejected.status = 'approved'
+  rejected.amountCents = 1
+
+  assert.deepEqual(await repository.get('PO-001'), {
+    id: 'PO-001',
+    amountCents: 12500,
+    status: 'rejected',
+  })
+})

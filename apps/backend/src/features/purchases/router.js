@@ -119,7 +119,11 @@ export function createPurchasesRouter(service) {
       })
     }
 
-    if (error.code === 'NOT_FOUND' || error.code === 'ACTOR_NOT_FOUND') {
+    if (
+      error.code === 'NOT_FOUND' ||
+      error.code === 'ACTOR_NOT_FOUND' ||
+      error.code === 'SUPPLIER_NOT_FOUND'
+    ) {
       return response.status(404).json({
         error: { code: error.code, message: error.message },
       })
