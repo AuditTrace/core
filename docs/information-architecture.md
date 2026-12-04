@@ -22,7 +22,7 @@ Os rótulos abaixo distinguem decisão de produto, proposta de navegação e sup
 ### Decisões confirmadas
 
 - Uma única organização demonstrativa. Não há troca de organização, isolamento multiempresa ou entidade organizacional proposta.
-- Área pública com landing institucional e seleção de identidade simulada cadastrada no banco e consultada pelo backend. Troca de identidade pela opção no header da área operacional.
+- Área pública com landing institucional e seleção de identidade simulada da lista local. A consulta de identidades ao backend está planejada. A troca de identidade está disponível no header da área operacional.
 - Área operacional com App Shell compartilhado e navegação agrupada em **Principal**, **Gestão de Compras** e **Governança e Riscos**.
 - Seis módulos: **Visão geral**, **Compras**, **Fornecedores**, **Alertas**, **Auditoria** e **Políticas e padrões**.
 - Navegação secundária por abas internas; abas e filtros devem ser representáveis na URL.
@@ -33,7 +33,6 @@ Os rótulos abaixo distinguem decisão de produto, proposta de navegação e sup
 
 - As rotas de detalhe e os nomes dos parâmetros de consulta abaixo são propostas de informação. Não representam endpoints nem estados de negócio.
 - Páginas, drawers e modais são padrões de navegação; sua seleção final por interação será especificada em [ui-specification.md](./ui-specification.md).
-- A raiz `/` hoje redireciona a `/dashboard`. A landing em `/` é uma decisão confirmada de produto, mas sua substituição na rota atual ainda não foi implementada.
 - Autenticação real, permissões reais, múltiplas organizações, configuração de motor de políticas e edição/exclusão de eventos de auditoria estão fora do escopo.
 
 ## Mapa de navegação
@@ -59,7 +58,7 @@ Os rótulos abaixo distinguem decisão de produto, proposta de navegação e sup
     └── /politicas-e-padroes/:policyCode Detalhe da política (proposta)
 ```
 
-As rotas operacionais principais preservam os paths já registrados em `apps/frontend/src/app/App.jsx`. `/`, `/acesso` e as rotas de detalhe são estrutura proposta; não existem atualmente no roteador. O detalhe de auditoria/evidência pode permanecer contextual por drawer ou ganhar rota dedicada após especificação da complexidade e dos contratos.
+O roteador registra `/`, `/acesso` e as rotas operacionais principais em `apps/frontend/src/app/App.jsx`. As rotas de detalhe continuam propostas. O detalhe de auditoria/evidência pode permanecer contextual por drawer ou ganhar rota dedicada após especificação da complexidade e dos contratos.
 
 ## Inventário funcional
 
@@ -106,7 +105,7 @@ As lacunas abaixo orientam alinhamentos; não são propostas de alteração de c
 
 | Lacuna                                                                                                          | Alinhamento principal                                                  |
 | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Consulta HTTP de usuários simulados; `role` versus `roles`; persistência do ator escolhido.                     | Victória com responsáveis de API/dados.                                |
+| Consulta HTTP de usuários simulados e `role` versus `roles`.                                                    | Victória com responsáveis de API/dados.                                |
 | Formato de `DashboardSummary`, semântica das métricas, agregados por regra e origem dos atalhos por perfil.     | Victória e responsáveis de compras, fornecedores, alertas e auditoria. |
 | Estados/rejeição de compras, escopo de edição, histórico/consulta de aprovações.                                | Julia; Bruna para persistência.                                        |
 | Cadastro/edição de fornecedores; criticidade, estados e campos de avaliação.                                    | Eliana; Bruna para persistência.                                       |

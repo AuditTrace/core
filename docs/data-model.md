@@ -2,6 +2,8 @@
 
 **Status:** descreve o schema inglês `snake_case` aplicado pelas migrations 1–4, incluindo `purchase_approvals`, `security_assessments`, `suppliers.criticality`, campos de revisão/FIFO em `alerts`, integridade da cadeia em `audit_events` e RLS restritiva (`backend_only_deny_clients`). A estrutura da PR #2 abaixo é o schema de origem da migração, não o schema atual. O schema completo está em [database/schema.sql](../database/schema.sql), o seed em [database/seed.sql](../database/seed.sql), e a inicialização/atualização está em [banco-de-dados.md](./banco-de-dados.md). Decisões de negócio listadas ao final seguem pendentes de alinhamento.
 
+O schema v2 da PR #13 foi integrado a `develop` e acrescenta `audit_events.sequence_number`, uma cadeia global com raiz única e a tabela `evidence` em inglês. A implementação de Auditoria usa esse contrato; a confirmação do escopo global da cadeia segue pendente de alinhamento com a equipe.
+
 ## Convenções conciliadas
 
 - O schema em inglês `snake_case` preserva os identificadores textuais de negócio (`USR-018`, `SUP-001`, `PO-1042`, `EVT-410` etc.); `supplier_dependencies.id`, `audit_events.sequence_number` e `alerts.queue_position` usam `bigint generated always as identity`.
@@ -104,7 +106,7 @@ Os repositories expõem objetos de aplicação em inglês e não deixam controll
 4. Compatibilidade entre estados persistidos normalizados e valores usados pelos módulos, incluindo `suppliers.review_status`.
 5. Se `purchase_orders.approver_id` continuará como compatibilidade/projeção após adotar o histórico oficial de aprovações.
 6. Sentido e tipos de aresta de dependência, critério de risco R04 e política para evidências múltiplas.
-7. Escopo global da raiz única da lista ligada, ordenação e serialização de append concorrente.
+7. Confirmar com a equipe o escopo global da raiz única, a ordenação por `sequence_number` e a estratégia de serialização do append concorrente; a feature segue o schema aplicado e sua serialização atual é local à instância.
 8. Se `alerts.evidence_available` será derivado ou mantido; `evidence` permanece entidade própria.
-9. Política de exclusão/retenção, elegibilidade da FIFO e semântica dos estados/decisões de alerta.
+9. Política de exclusão/retenção, elegibilidade da FIFO, estados de revisão e semântica das decisões de alerta.
 10. Limite máximo de `amountCents`, aceitação de compra sem fornecedor e regra de valor zero.

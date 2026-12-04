@@ -1,10 +1,12 @@
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, House } from 'lucide-react'
+import { useNavigate } from 'react-router'
 import { demoActors } from '@/shared/mocks/demoActors'
 import { useIdentityStore } from '@/shared/stores/identityStore'
 import { Button } from '@/shared/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -13,6 +15,7 @@ import {
 } from '@/shared/components/ui/dropdown-menu'
 
 function IdentityMenu() {
+  const navigate = useNavigate()
   const selectedActorId = useIdentityStore((state) => state.selectedActorId)
   const selectActor = useIdentityStore((state) => state.selectActor)
   const selectedActor =
@@ -87,6 +90,11 @@ function IdentityMenu() {
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="min-h-11" onSelect={() => navigate('/')}>
+          <House aria-hidden="true" />
+          Voltar à página inicial
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
