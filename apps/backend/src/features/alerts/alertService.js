@@ -22,6 +22,12 @@ export const REVIEW_DECISIONS = Object.freeze({
 })
 
 const VALID_REVIEW_DECISIONS = new Set(Object.values(REVIEW_DECISIONS))
+const ALLOWED_FILTER_KEYS = new Set([
+  'policyCode',
+  'severity',
+  'status',
+  'subjectId',
+])
 
 /**
  * Valida e normaliza um campo string opcional antes da persistência.
@@ -77,12 +83,17 @@ function parseReviewDecision(decision) {
 
 /**
  * Deduplica e valida os IDs de evidência utilizando `Set` em O(k),
- * onde k é a quantidade de evidências recebidas.
+ * onde k é a quantidade de evidências recebidas. Trata `null` e `undefined`
+ * como lista vazia `[]` para consistência com os demais campos opcionais.
  *
- * @param {string[]} [evidenceIds]
+ * @param {string[] | null} [evidenceIds]
  * @returns {string[]}
  */
 function normalizeEvidenceIds(evidenceIds = []) {
+  if (evidenceIds === undefined || evidenceIds === null) {
+    return []
+  }
+
   if (!Array.isArray(evidenceIds)) {
     throw createDomainError(
       'VALIDATION_ERROR',
@@ -105,16 +116,81 @@ function normalizeEvidenceIds(evidenceIds = []) {
 }
 
 /**
+ * Valida e normaliza filtros de consulta aceitando apenas `policyCode`,
+ * `severity`, `status` e `subjectId`.
+ *
+ * @param {unknown} filters
+ * @returns {object | undefined}
+ */
+function normalizeAlertFilters(filters) {
+  if (filters === undefined) {
+    return undefined
+  }
+
+  if (!filters || typeof filters !== 'object' || Array.isArray(filters)) {
+    throw createDomainError(
+      'VALIDATION_ERROR',
+      'filters must be a plain object',
+    )
+  }
+
+  const normalized = {}
+  for (const [key, rawValue] of Object.entries(filters)) {
+    if (!ALLOWED_FILTER_KEYS.has(key)) {
+      throw createDomainError(
+        'VALIDATION_ERROR',
+        `Unsupported alert filter: ${key}`,
+      )
+    }
+
+    if (rawValue === undefined) {
+      continue
+    }
+
+    if (typeof rawValue !== 'string' || rawValue.trim().length === 0) {
+      throw createDomainError(
+        'VALIDATION_ERROR',
+        `${key} filter must be a non-empty string`,
+      )
+    }
+
+    const trimmed = rawValue.trim()
+    normalized[key] = key === 'severity' ? trimmed.toLowerCase() : trimmed
+  }
+
+  return Object.keys(normalized).length > 0 ? normalized : undefined
+}
+
+function matchesNormalizedFilters(alert, filters) {
+  if (!filters) {
+    return true
+  }
+  if (filters.policyCode && alert.policyCode !== filters.policyCode) {
+    return false
+  }
+  if (filters.severity && alert.severity !== filters.severity) {
+    return false
+  }
+  if (filters.status && alert.status !== filters.status) {
+    return false
+  }
+  if (filters.subjectId && alert.subjectId !== filters.subjectId) {
+    return false
+  }
+  return true
+}
+
+/**
  * Cria o serviço da feature `alerts` com injeção explícita de repositório,
- * fila FIFO obrigatória e escritor opcional de auditoria.
+ * fila FIFO obrigatória e escritor de auditoria obrigatório.
  *
  * @param {{
  *   alertRepository: {
  *     save: (alert: object) => Promise<object>,
- *     update?: (alertId: string, updates: object) => Promise<object>,
+ *     update: (alertId: string, updates: object) => Promise<object>,
  *     findById: (alertId: string) => Promise<object | null>,
  *     findAll: (params?: { filters?: object }) => Promise<object[]>,
- *     has?: (alertId: string) => boolean
+ *     has?: (alertId: string) => boolean | Promise<boolean>
  *   },
  *   alertQueue: {
  *     enqueue: (value: string) => number,
@@ -126,15 +202,31 @@ function normalizeEvidenceIds(evidenceIds = []) {
  *   }
  * }} dependencies
  */
-export function createAlertsService({
-  alertRepository,
-  alertQueue,
-  auditWriter,
-}) {
-  if (!alertRepository) {
+export function createAlertsService(dependencies) {
+  if (
+    !dependencies ||
+    typeof dependencies !== 'object' ||
+    Array.isArray(dependencies)
+  ) {
     throw createDomainError(
       'VALIDATION_ERROR',
-      'alertRepository dependency is required',
+      'Service dependencies object is required',
+    )
+  }
+
+  const { alertRepository, alertQueue, auditWriter } = dependencies
+
+  if (
+    !alertRepository ||
+    typeof alertRepository !== 'object' ||
+    typeof alertRepository.save !== 'function' ||
+    typeof alertRepository.update !== 'function' ||
+    typeof alertRepository.findById !== 'function' ||
+    typeof alertRepository.findAll !== 'function'
+  ) {
+    throw createDomainError(
+      'VALIDATION_ERROR',
+      'alertRepository dependency with save, update, findById, and findAll is required',
     )
   }
 
@@ -158,8 +250,9 @@ export function createAlertsService({
   }
 
   let sequence = 0
-  let stateVersion = 0
+  let mutationVersion = 0
   const reviewingAlertIds = new Set()
+  const inconsistentAlertIds = new Set()
   /** @type {Map<string, object>} */
   const pendingReviewSnapshots = new Map()
 
@@ -188,9 +281,9 @@ export function createAlertsService({
    * Avança a cabeça da fila FIFO caso contenha alertas já revisados
    * (suporta revisão fora da cabeça sem perder a ordem dos pendentes).
    *
-   * Utiliza `stateVersion` e `pendingReviewSnapshots` para descartar leituras
-   * obsoletas após `await` e impedir que revisões em andamento sejam expostas
-   * ou removam itens da fila antes da confirmação da auditoria.
+   * Utiliza `mutationVersion` (não incrementado em `createAlert`) e
+   * `pendingReviewSnapshots` para descartar leituras obsoletas após `await`
+   * sem sofrer starvation por inserções contínuas na cauda.
    *
    * Complexidade Big O: O(m * (T_findById + 1)) no pior caso ao saltar m alertas
    * já revisados na frente da fila, onde T_findById = O(1 + k) no repositório em
@@ -200,10 +293,19 @@ export function createAlertsService({
    */
   async function peekNextAlert() {
     while (true) {
-      const observedVersion = stateVersion
+      const observedVersion = mutationVersion
       const nextId = alertQueue.peek()
       if (!nextId) {
         return null
+      }
+
+      if (inconsistentAlertIds.has(nextId)) {
+        const err = createDomainError(
+          'PERSISTENCE_ERROR',
+          `Alert requires reconciliation after audit and rollback failure: ${nextId}`,
+        )
+        err.details = { alertId: nextId }
+        throw err
       }
 
       if (pendingReviewSnapshots.has(nextId)) {
@@ -212,12 +314,21 @@ export function createAlertsService({
 
       const alert = await alertRepository.findById(nextId)
 
+      if (inconsistentAlertIds.has(nextId)) {
+        const err = createDomainError(
+          'PERSISTENCE_ERROR',
+          `Alert requires reconciliation after audit and rollback failure: ${nextId}`,
+        )
+        err.details = { alertId: nextId }
+        throw err
+      }
+
       if (pendingReviewSnapshots.has(nextId)) {
         return cloneAlertSnapshot(pendingReviewSnapshots.get(nextId))
       }
 
-      // Descarta leitura obsoleta caso a FIFO ou alguma revisão tenha mudado no await.
-      if (observedVersion !== stateVersion || alertQueue.peek() !== nextId) {
+      // Descarta leitura obsoleta caso alguma revisão ou dequeue tenha ocorrido no await.
+      if (observedVersion !== mutationVersion || alertQueue.peek() !== nextId) {
         continue
       }
 
@@ -226,7 +337,7 @@ export function createAlertsService({
       }
 
       alertQueue.dequeue()
-      stateVersion += 1
+      mutationVersion += 1
     }
   }
 
@@ -243,12 +354,12 @@ export function createAlertsService({
    *   title: string,
    *   description?: string | null,
    *   severity?: string,
-   *   evidenceIds?: string[]
+   *   evidenceIds?: string[] | null
    * }} input
    * @returns {Promise<object>}
    */
   async function createAlert(input) {
-    if (!input || typeof input !== 'object') {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
       throw createDomainError('VALIDATION_ERROR', 'Alert input is required')
     }
 
@@ -295,8 +406,17 @@ export function createAlertsService({
     const persisted = await alertRepository.save(alert)
 
     // Atualiza a fila em memória somente após a persistência confirmar.
-    alertQueue.enqueue(persisted.id)
-    stateVersion += 1
+    try {
+      alertQueue.enqueue(persisted.id)
+    } catch (queueError) {
+      const err = createDomainError(
+        'PERSISTENCE_ERROR',
+        `Alert ${persisted.id} was persisted but could not be enqueued; FIFO rehydration required`,
+      )
+      err.cause = queueError
+      err.details = { alertId: persisted.id, persisted: true }
+      throw err
+    }
 
     return persisted
   }
@@ -307,7 +427,8 @@ export function createAlertsService({
    * revisões simultâneas do mesmo alerta, persiste a atualização, registra o
    * evento de auditoria obrigatório e atualiza a fila FIFO somente após
    * confirmação das gravações. Em caso de falha na auditoria, reverte o estado
-   * do alerta em memória para permitir nova tentativa.
+   * do alerta em memória; se o próprio rollback falhar, marca o alerta para
+   * reconciliação explícita sem removê-lo silenciosamente da FIFO.
    *
    * @param {{
    *   alertId: string,
@@ -318,7 +439,7 @@ export function createAlertsService({
    * @returns {Promise<{ alert: object, auditEvent: object }>}
    */
   async function reviewAlert(params) {
-    if (!params || typeof params !== 'object') {
+    if (!params || typeof params !== 'object' || Array.isArray(params)) {
       throw createDomainError('VALIDATION_ERROR', 'Review params are required')
     }
 
@@ -342,17 +463,19 @@ export function createAlertsService({
       )
     }
 
-    if (typeof alertRepository.update !== 'function') {
-      throw createDomainError(
-        'VALIDATION_ERROR',
-        'alertRepository must implement update',
-      )
-    }
-
     const normalizedAlertId = alertId.trim()
     const normalizedActorId = actorId.trim()
     const normalizedJustification = justification.trim()
     const normalizedDecision = parseReviewDecision(decision)
+
+    if (inconsistentAlertIds.has(normalizedAlertId)) {
+      const err = createDomainError(
+        'PERSISTENCE_ERROR',
+        `Alert requires reconciliation before review: ${normalizedAlertId}`,
+      )
+      err.details = { alertId: normalizedAlertId }
+      throw err
+    }
 
     if (reviewingAlertIds.has(normalizedAlertId)) {
       throw createDomainError(
@@ -384,7 +507,7 @@ export function createAlertsService({
         normalizedAlertId,
         cloneAlertSnapshot(existing),
       )
-      stateVersion += 1
+      mutationVersion += 1
 
       const persisted = await alertRepository.update(normalizedAlertId, {
         status: ALERT_STATUSES.REVIEWED,
@@ -419,15 +542,19 @@ export function createAlertsService({
             reviewedBy: existing.reviewedBy,
             reviewedAt: existing.reviewedAt,
           })
-          stateVersion += 1
+          mutationVersion += 1
         } catch (rollbackError) {
-          stateVersion += 1
+          inconsistentAlertIds.add(normalizedAlertId)
+          mutationVersion += 1
           const combinedError = createDomainError(
-            auditError?.code || 'PERSISTENCE_ERROR',
-            auditError?.message ||
-              'Audit persistence failed and rollback failed',
+            'PERSISTENCE_ERROR',
+            `Audit persistence failed and rollback failed for alert ${normalizedAlertId}`,
           )
           combinedError.cause = { auditError, rollbackError }
+          combinedError.details = {
+            alertId: normalizedAlertId,
+            reconciliationRequired: true,
+          }
           throw combinedError
         }
         throw auditError
@@ -438,7 +565,7 @@ export function createAlertsService({
       if (alertQueue.peek() === persisted.id) {
         alertQueue.dequeue()
       }
-      stateVersion += 1
+      mutationVersion += 1
 
       return {
         alert: persisted,
@@ -451,76 +578,101 @@ export function createAlertsService({
   }
 
   /**
-   * Consulta um alerta por ID em O(1 + k) médio no repositório em memória.
+   * Consulta um alerta por ID em O(1 + k) médio no repositório em memória,
+   * garantindo leitura consistente sem expor revisões ainda não confirmadas.
    *
    * @param {{ alertId: string }} params
    * @returns {Promise<object>}
    */
-  async function getAlert({ alertId }) {
+  async function getAlert(params) {
+    if (!params || typeof params !== 'object' || Array.isArray(params)) {
+      throw createDomainError(
+        'VALIDATION_ERROR',
+        'getAlert params object is required',
+      )
+    }
+
+    const { alertId } = params
     if (typeof alertId !== 'string' || alertId.trim().length === 0) {
       throw createDomainError('VALIDATION_ERROR', 'alertId is required')
     }
 
     const normalizedId = alertId.trim()
-    if (pendingReviewSnapshots.has(normalizedId)) {
-      return cloneAlertSnapshot(pendingReviewSnapshots.get(normalizedId))
-    }
 
-    const alert = await alertRepository.findById(normalizedId)
-    if (!alert) {
-      throw createDomainError('NOT_FOUND', `Alert not found: ${alertId}`)
+    while (true) {
+      const observedVersion = mutationVersion
+
+      if (pendingReviewSnapshots.has(normalizedId)) {
+        return cloneAlertSnapshot(pendingReviewSnapshots.get(normalizedId))
+      }
+
+      const alert = await alertRepository.findById(normalizedId)
+
+      if (pendingReviewSnapshots.has(normalizedId)) {
+        return cloneAlertSnapshot(pendingReviewSnapshots.get(normalizedId))
+      }
+
+      if (observedVersion !== mutationVersion) {
+        continue
+      }
+
+      if (!alert) {
+        throw createDomainError('NOT_FOUND', `Alert not found: ${alertId}`)
+      }
+
+      return alert
     }
-    return alert
   }
 
   /**
-   * Lista alertas aplicando filtros opcionais conforme `docs/module-contracts.md`.
+   * Lista alertas aplicando filtros opcionais validados conforme `docs/module-contracts.md`.
    * Leituras e filtros não alteram a ordem da fila FIFO nem expõem revisões não confirmadas.
+   *
+   * Complexidade Big O: O(n + E) no pior caso quando há revisões em andamento
+   * (varredura completa com cópia defensiva de evidências e substituição por snapshot).
    *
    * @param {{ filters?: object }} [params]
    * @returns {Promise<object[]>}
    */
-  async function listAlerts({ filters } = {}) {
+  async function listAlerts(params = {}) {
     if (
-      filters !== undefined &&
-      (!filters || typeof filters !== 'object' || Array.isArray(filters))
+      params !== undefined &&
+      (!params || typeof params !== 'object' || Array.isArray(params))
     ) {
       throw createDomainError(
         'VALIDATION_ERROR',
-        'filters must be a plain object',
+        'listAlerts params must be a plain object',
       )
     }
 
-    if (pendingReviewSnapshots.size === 0) {
-      return alertRepository.findAll({ filters })
+    const normalizedFilters = normalizeAlertFilters(params.filters)
+
+    while (true) {
+      const observedVersion = mutationVersion
+      const hasPendingSnapshots = pendingReviewSnapshots.size > 0
+
+      const rows = hasPendingSnapshots
+        ? await alertRepository.findAll()
+        : await alertRepository.findAll({ filters: normalizedFilters })
+
+      if (observedVersion !== mutationVersion) {
+        continue
+      }
+
+      if (!hasPendingSnapshots) {
+        return rows
+      }
+
+      const consistent = rows.map((item) =>
+        pendingReviewSnapshots.has(item.id)
+          ? cloneAlertSnapshot(pendingReviewSnapshots.get(item.id))
+          : item,
+      )
+
+      return consistent.filter((alert) =>
+        matchesNormalizedFilters(alert, normalizedFilters),
+      )
     }
-
-    const all = await alertRepository.findAll()
-    const consistent = all.map((item) =>
-      pendingReviewSnapshots.has(item.id)
-        ? cloneAlertSnapshot(pendingReviewSnapshots.get(item.id))
-        : item,
-    )
-
-    if (!filters) {
-      return consistent
-    }
-
-    return consistent.filter((alert) => {
-      if (filters.policyCode && alert.policyCode !== filters.policyCode) {
-        return false
-      }
-      if (filters.severity && alert.severity !== filters.severity) {
-        return false
-      }
-      if (filters.status && alert.status !== filters.status) {
-        return false
-      }
-      if (filters.subjectId && alert.subjectId !== filters.subjectId) {
-        return false
-      }
-      return true
-    })
   }
 
   return {
