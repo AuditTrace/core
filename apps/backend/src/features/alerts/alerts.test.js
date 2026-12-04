@@ -714,11 +714,39 @@ async function runAlertsCoreTests() {
     justification: 'Aguardando confirmação da auditoria.',
   })
 
-  // Enquanto appendAuditEvent está pendente, peekNextAlert não pode desenfileirar ALT-500
+  // Enquanto appendAuditEvent está pendente, consultas não podem expor Reviewed nem remover da FIFO
+  const detailDuringAudit = await pendingAuditService.getAlert({
+    alertId: 'ALT-500',
+  })
+  assert(
+    detailDuringAudit.status === ALERT_STATUSES.OPEN &&
+      detailDuringAudit.decision === null,
+    'getAlert during pending audit must keep previous Open status',
+  )
+
+  const reviewedListDuringAudit = await pendingAuditService.listAlerts({
+    filters: { status: ALERT_STATUSES.REVIEWED },
+  })
+  assert(
+    reviewedListDuringAudit.length === 0,
+    'listAlerts(Reviewed) during pending audit must not expose unconfirmed review',
+  )
+
+  const openListDuringAudit = await pendingAuditService.listAlerts({
+    filters: { status: ALERT_STATUSES.OPEN },
+  })
+  assert(
+    openListDuringAudit.some(
+      (item) => item.id === 'ALT-500' && item.status === ALERT_STATUSES.OPEN,
+    ),
+    'listAlerts(Open) during pending audit must still return ALT-500 as Open',
+  )
+
   const peekDuringAudit = await pendingAuditService.peekNextAlert()
   assert(
-    peekDuringAudit?.id === 'ALT-500',
-    'peekNextAlert during pending audit must keep ALT-500 at head',
+    peekDuringAudit?.id === 'ALT-500' &&
+      peekDuringAudit?.status === ALERT_STATUSES.OPEN,
+    'peekNextAlert during pending audit must keep ALT-500 as Open at head',
   )
   assert(
     JSON.stringify(pendingAuditQueue.toArray()) ===
@@ -865,6 +893,66 @@ async function runAlertsCoreTests() {
   assert(
     preservedBothCauses,
     'Double failure must preserve both auditError and rollbackError in cause',
+  )
+
+  // 16. Regressão: leitura obsoleta em peekNextAlert não retorna item já revisado nem remove item restaurado
+  const staleRepo = createInMemoryAlertRepository()
+  const staleQueue = createTestQueueStub()
+  let pauseFindId = null
+  let pausedFindDeferred = null
+  const staleService = createAlertsService({
+    alertRepository: {
+      save: staleRepo.save,
+      update: staleRepo.update,
+      findAll: staleRepo.findAll,
+      has: staleRepo.has,
+      async findById(id) {
+        if (pauseFindId === id) {
+          pausedFindDeferred = createDeferred()
+          await pausedFindDeferred.promise
+        }
+        return staleRepo.findById(id)
+      },
+    },
+    alertQueue: staleQueue,
+    auditWriter: createTestAuditWriter(),
+  })
+
+  await staleService.createAlert({
+    id: 'ALT-900',
+    policyCode: 'R01',
+    subjectId: 'PO-900',
+    title: 'Cabeça inicial A',
+  })
+  await staleService.createAlert({
+    id: 'ALT-901',
+    policyCode: 'R03',
+    subjectId: 'SUP-901',
+    title: 'Próximo item B',
+  })
+
+  // Pausa peekNextAlert lendo ALT-900; enquanto aguarda, ALT-900 é revisado e ALT-901 vira cabeça
+  pauseFindId = 'ALT-900'
+  const stalePeekPromise = staleService.peekNextAlert()
+  while (!pausedFindDeferred) {
+    await new Promise((resolve) => setTimeout(resolve, 1))
+  }
+  pauseFindId = null
+  await staleService.reviewAlert({
+    alertId: 'ALT-900',
+    actorId: 'USR-019',
+    justification: 'Revisado durante leitura concorrente.',
+  })
+  pausedFindDeferred.resolve()
+
+  const stalePeekResult = await stalePeekPromise
+  assert(
+    stalePeekResult?.id === 'ALT-901',
+    'Stale peekNextAlert must discard ALT-900 and return new head ALT-901',
+  )
+  assert(
+    JSON.stringify(staleQueue.toArray()) === JSON.stringify(['ALT-901']),
+    'Stale peekNextAlert must keep ALT-901 at head of FIFO',
   )
 }
 
