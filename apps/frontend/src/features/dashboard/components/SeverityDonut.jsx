@@ -21,6 +21,10 @@ const severityStyles = {
   },
 }
 
+function formatAlertCount(count) {
+  return `${count} ${count === 1 ? 'alerta' : 'alertas'}`
+}
+
 function SeverityDonut({ data, total }) {
   const [selectedSeverity, setSelectedSeverity] = useState(null)
   const [hoveredSeverity, setHoveredSeverity] = useState(null)
@@ -57,11 +61,12 @@ function SeverityDonut({ data, total }) {
     },
     { segments: [], offset: 0 },
   )
+  const openAlertsLabel = total === 1 ? 'alerta aberto' : 'alertas abertos'
   const description = data
-    .map(
-      ({ severity, count }) =>
-        `${count} ${severity.toLocaleLowerCase('pt-BR')}`,
-    )
+    .map(({ severity, count }) => {
+      const label = severity.toLocaleLowerCase('pt-BR')
+      return `${formatAlertCount(count)} ${label}${count === 1 ? '' : 's'}`
+    })
     .join(', ')
   const activeSeverity = hoveredSeverity ?? focusedSeverity ?? selectedSeverity
   const activeSegment = segments.find(
@@ -75,7 +80,7 @@ function SeverityDonut({ data, total }) {
       <div
         className="relative size-44 shrink-0"
         role="img"
-        aria-label={`${total} alertas abertos: ${description}`}
+        aria-label={`${total} ${openAlertsLabel}: ${description}`}
       >
         <svg viewBox="0 0 128 128" className="size-full -rotate-90">
           <circle
@@ -119,11 +124,14 @@ function SeverityDonut({ data, total }) {
                 {activeSegment.severity}
               </span>
               <span className="text-[11px] text-text-secondary">
-                {formatPercentage(activeSegment.percentage)} dos alertas
+                {formatPercentage(activeSegment.percentage)}{' '}
+                {total === 1 ? 'do alerta' : 'dos alertas'}
               </span>
             </>
           ) : (
-            <span className="text-xs text-text-secondary">alertas abertos</span>
+            <span className="text-xs text-text-secondary">
+              {openAlertsLabel}
+            </span>
           )}
         </div>
       </div>
@@ -139,7 +147,7 @@ function SeverityDonut({ data, total }) {
             <li key={severity}>
               <button
                 type="button"
-                aria-label={`${severity}: ${count} alertas, ${percent}. ${selectedSeverity === severity ? 'Desmarcar' : 'Selecionar'} categoria.`}
+                aria-label={`${severity}: ${formatAlertCount(count)}, ${percent}. ${selectedSeverity === severity ? 'Desmarcar' : 'Selecionar'} categoria.`}
                 aria-pressed={selectedSeverity === severity}
                 onMouseEnter={() => setHoveredSeverity(severity)}
                 onMouseLeave={() => setHoveredSeverity(null)}
