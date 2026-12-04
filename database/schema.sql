@@ -1,5 +1,5 @@
 -- AuditTrace: complete PostgreSQL / Supabase target schema (English snake_case)
--- Mirrors the migrated state after applying migrations 1 through 3.
+-- Mirrors the migrated state after applying migrations 1 through 4.
 
 -- ========== Base tables ==========
 

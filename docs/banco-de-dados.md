@@ -2,6 +2,12 @@
 
 Referência do schema PostgreSQL adotado no Supabase (`snake_case` em inglês). Os scripts completos estão em [database/schema.sql](../database/schema.sql), [database/seed.sql](../database/seed.sql) e nas migrations incrementais em `database/migrations/`.
 
+## Inicialização do banco
+
+- **Banco vazio:** execute `database/schema.sql` e, em seguida, `database/seed.sql`. Não execute também as migrations nesse banco.
+- **Banco existente com o schema da PR #2:** aplique, em ordem crescente de timestamp, todas as migrations de `database/migrations/` (1 a 4). Essa sequência parte das tabelas originais em português e não substitui a inicialização de um banco vazio.
+- A Migration 3 inclui linhas de exemplo somente quando os registros referenciados já existem; os dados completos e reproduzíveis ficam em `database/seed.sql`.
+
 ## Arquitetura de acesso e segurança
 
 - O fluxo obrigatório da aplicação é **React → Express → Supabase/PostgreSQL**. O frontend não consulta o Supabase diretamente.
@@ -52,5 +58,6 @@ Todos os IDs de negócio são `text` (ex.: `PO-1042`, `SUP-001`, `USR-018`), exc
 - **Revisão de alertas:** `reviewed_by` e `reviewed_at` são obrigatórios quando `status = 'reviewed'`.
 - **Dependências entre fornecedores:** `CHECK (supplier_id <> related_supplier_id)` e `UNIQUE (supplier_id, related_supplier_id, relation_type)` impedem auto-dependências e arestas duplicadas do mesmo tipo.
 - **Aprovação única vigente (R01):** o índice único parcial `purchase_approvals_one_valid_per_po_idx` permite no máximo uma linha `valid` por `purchase_order_id`.
+- **Default de revisão de fornecedor:** `suppliers.review_status` usa `DEFAULT 'pending'`, compatível com `suppliers_review_status_check`.
 - **Evidências:** `CHECK (alert_id IS NOT NULL OR audit_event_id IS NOT NULL)` exige ao menos um vínculo válido com alerta ou evento de auditoria.
 - **Estados permitidos (`CHECK`):** valores padronizados em `snake_case` inglês (`pending_approval`, `approved`, `rejected`; `low`/`medium`/`high`/`critical`; `open`/`next_for_review`/`in_review`/`reviewed`; `valid`/`invalidated`; `passed`/`failed`/`incomplete`/`pending`).

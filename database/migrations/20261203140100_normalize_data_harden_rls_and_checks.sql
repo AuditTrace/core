@@ -130,7 +130,8 @@ alter table public.evidence
 -- 7. Seed sample rows for purchase_approvals (R01 history) and security_assessments (R03)
 insert into public.purchase_approvals (
   id, purchase_order_id, approver_id, approved_amount, status, created_at, invalidated_at
-) values (
+)
+select
   'APR-001',
   'PO-1042',
   'USR-019',
@@ -138,11 +139,14 @@ insert into public.purchase_approvals (
   'invalidated',
   '2026-12-02T19:30:00Z',
   '2026-12-02T20:13:31Z'
-) on conflict (id) do nothing;
+where exists (select 1 from public.purchase_orders where id = 'PO-1042')
+  and exists (select 1 from public.users where id = 'USR-019')
+on conflict (id) do nothing;
 
 insert into public.security_assessments (
   id, supplier_id, assessor_id, assessed_at, expires_at, result, evidence_data
-) values (
+)
+select
   'ASM-001',
   'SUP-001',
   'USR-019',
@@ -150,4 +154,6 @@ insert into public.security_assessments (
   '2026-12-20T10:00:00Z',
   'incomplete',
   '{"completed_checks": 3, "total_checks": 4, "missing": "security_certification"}'::jsonb
-) on conflict (id) do nothing;
+where exists (select 1 from public.suppliers where id = 'SUP-001')
+  and exists (select 1 from public.users where id = 'USR-019')
+on conflict (id) do nothing;
