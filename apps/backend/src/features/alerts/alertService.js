@@ -121,15 +121,15 @@ function normalizeEvidenceIds(evidenceIds = []) {
  *     dequeue: () => string | null,
  *     peek: () => string | null
  *   },
- *   auditWriter?: {
+ *   auditWriter: {
  *     appendAuditEvent: (input: object) => Promise<object>
- *   } | null
+ *   }
  * }} dependencies
  */
 export function createAlertsService({
   alertRepository,
   alertQueue,
-  auditWriter = null,
+  auditWriter,
 }) {
   if (!alertRepository) {
     throw createDomainError(
@@ -150,18 +150,15 @@ export function createAlertsService({
     )
   }
 
-  if (
-    auditWriter !== undefined &&
-    auditWriter !== null &&
-    typeof auditWriter.appendAuditEvent !== 'function'
-  ) {
+  if (!auditWriter || typeof auditWriter.appendAuditEvent !== 'function') {
     throw createDomainError(
       'VALIDATION_ERROR',
-      'auditWriter dependency must implement appendAuditEvent when provided',
+      'auditWriter dependency with appendAuditEvent is required',
     )
   }
 
   let sequence = 0
+  const reviewingAlertIds = new Set()
 
   async function nextAlertId() {
     let candidate
@@ -273,14 +270,11 @@ export function createAlertsService({
 
   /**
    * Registra a revisão de um alerta, valida decisão e justificativa não vazia
-   * (obrigatoriedade provisória sujeita a alinhamento com a equipe), persiste a
-   * atualização, solicita evento de auditoria e atualiza a fila FIFO somente após
-   * confirmação das gravações.
-   *
-   * Nota transacional: enquanto a estratégia transacional compartilhada não for
-   * definida, uma falha em `auditWriter.appendAuditEvent` após `alertRepository.update`
-   * propaga o erro sem desenfileirar da FIFO, deixando o tratamento de compensação
-   * ou rollback para a camada transacional futura.
+   * (obrigatoriedade provisória sujeita a alinhamento com a equipe), impede
+   * revisões simultâneas do mesmo alerta, persiste a atualização, registra o
+   * evento de auditoria obrigatório e atualiza a fila FIFO somente após
+   * confirmação das gravações. Em caso de falha na auditoria, reverte o estado
+   * do alerta em memória para permitir nova tentativa.
    *
    * @param {{
    *   alertId: string,
@@ -288,7 +282,7 @@ export function createAlertsService({
    *   decision?: string,
    *   justification?: string
    * }} params
-   * @returns {Promise<{ alert: object, auditEvent: object | null }>}
+   * @returns {Promise<{ alert: object, auditEvent: object }>}
    */
   async function reviewAlert(params) {
     if (!params || typeof params !== 'object') {
@@ -327,54 +321,77 @@ export function createAlertsService({
     const normalizedJustification = justification.trim()
     const normalizedDecision = parseReviewDecision(decision)
 
-    const existing = await alertRepository.findById(normalizedAlertId)
-    if (!existing) {
-      throw createDomainError(
-        'NOT_FOUND',
-        `Alert not found: ${normalizedAlertId}`,
-      )
-    }
-
-    if (existing.status === ALERT_STATUSES.REVIEWED) {
+    if (reviewingAlertIds.has(normalizedAlertId)) {
       throw createDomainError(
         'CONFLICT',
-        `Alert already reviewed: ${normalizedAlertId}`,
+        `Alert review already in progress: ${normalizedAlertId}`,
       )
     }
 
-    const persisted = await alertRepository.update(normalizedAlertId, {
-      status: ALERT_STATUSES.REVIEWED,
-      decision: normalizedDecision,
-      decisionJustification: normalizedJustification,
-      reviewedBy: normalizedActorId,
-      reviewedAt: new Date().toISOString(),
-    })
+    reviewingAlertIds.add(normalizedAlertId)
 
-    let auditEvent = null
-    if (auditWriter && typeof auditWriter.appendAuditEvent === 'function') {
-      auditEvent = await auditWriter.appendAuditEvent({
-        eventType: 'ALERT_REVIEWED',
-        actorId: normalizedActorId,
-        entityType: 'alert',
-        entityId: persisted.id,
-        relatedPolicyCode: persisted.policyCode,
-        details: normalizedJustification,
-        evidenceData: {
-          decision: normalizedDecision,
-          previousStatus: existing.status,
-          nextStatus: persisted.status,
-        },
+    try {
+      const existing = await alertRepository.findById(normalizedAlertId)
+      if (!existing) {
+        throw createDomainError(
+          'NOT_FOUND',
+          `Alert not found: ${normalizedAlertId}`,
+        )
+      }
+
+      if (existing.status === ALERT_STATUSES.REVIEWED) {
+        throw createDomainError(
+          'CONFLICT',
+          `Alert already reviewed: ${normalizedAlertId}`,
+        )
+      }
+
+      const persisted = await alertRepository.update(normalizedAlertId, {
+        status: ALERT_STATUSES.REVIEWED,
+        decision: normalizedDecision,
+        decisionJustification: normalizedJustification,
+        reviewedBy: normalizedActorId,
+        reviewedAt: new Date().toISOString(),
       })
-    }
 
-    // Atualiza a fila FIFO em memória somente após todas as gravações confirmarem.
-    if (alertQueue.peek() === persisted.id) {
-      alertQueue.dequeue()
-    }
+      let auditEvent
+      try {
+        auditEvent = await auditWriter.appendAuditEvent({
+          eventType: 'ALERT_REVIEWED',
+          actorId: normalizedActorId,
+          entityType: 'alert',
+          entityId: persisted.id,
+          relatedPolicyCode: persisted.policyCode,
+          details: normalizedJustification,
+          evidenceData: {
+            decision: normalizedDecision,
+            previousStatus: existing.status,
+            nextStatus: persisted.status,
+          },
+        })
+      } catch (auditError) {
+        // Reverte o estado em memória para manter consistência com auditoria e FIFO.
+        await alertRepository.update(normalizedAlertId, {
+          status: existing.status,
+          decision: existing.decision,
+          decisionJustification: existing.decisionJustification,
+          reviewedBy: existing.reviewedBy,
+          reviewedAt: existing.reviewedAt,
+        })
+        throw auditError
+      }
 
-    return {
-      alert: persisted,
-      auditEvent,
+      // Atualiza a fila FIFO em memória somente após todas as gravações confirmarem.
+      if (alertQueue.peek() === persisted.id) {
+        alertQueue.dequeue()
+      }
+
+      return {
+        alert: persisted,
+        auditEvent,
+      }
+    } finally {
+      reviewingAlertIds.delete(normalizedAlertId)
     }
   }
 
