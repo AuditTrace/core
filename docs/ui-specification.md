@@ -55,6 +55,13 @@ A visão geral é comum à organização demonstrativa e pode apresentar:
 
 O endpoint e a função de dashboard são propostos, mas `DashboardSummary` não tem formato definido. As métricas precisam ter denominador, janela temporal, regra de contagem e fonte acordados antes de receber valores apresentados como indicadores. Atalhos por perfil personalizam navegação e não representam permissões.
 
+### Pendências de integração do Dashboard com o backend
+
+- Usar um `eventType` estruturado para definir ícones e marcadores em `AuditTimeline.jsx`, hoje identificados por substrings do título.
+- Alinhar os status, as severidades e os identificadores demonstrativos aos contratos do backend.
+- Ordenar eventos de auditoria e alertas recentes por timestamps estruturados.
+- Conectar `getDashboardSummary()` ao endpoint definitivo do Dashboard após o alinhamento do payload. A rota proposta está nos [contratos HTTP](./api-contracts.md).
+
 ## Módulos e interações
 
 ### Compras
