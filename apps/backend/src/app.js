@@ -13,6 +13,11 @@ import {
 } from './features/audit/index.js'
 import { createPurchasesRouter } from './features/purchases/index.js'
 import {
+  createSupplierRepository,
+  createSupplierRoutes,
+  createSupplierService,
+} from './features/suppliers/index.js'
+import {
   apiErrorHandler,
   apiNotFoundHandler,
   sendSuccess,
@@ -29,7 +34,12 @@ function createDefaultAuditService() {
   })
 }
 
-function createApp({ demo = false, auditService, demoDependencies } = {}) {
+function createApp({
+  demo = false,
+  auditService,
+  demoDependencies,
+  supplierService,
+} = {}) {
   if (demo && auditService) {
     throw new TypeError(
       'The integrated demo uses its own in-memory audit service.',
@@ -38,6 +48,8 @@ function createApp({ demo = false, auditService, demoDependencies } = {}) {
 
   const app = express()
   const demoServices = demo ? createDemoServices(demoDependencies) : null
+  const resolvedSupplierService =
+    supplierService ?? createSupplierService(createSupplierRepository())
 
   app.use(express.json())
 
@@ -65,6 +77,20 @@ function createApp({ demo = false, auditService, demoDependencies } = {}) {
         auditService ??
         createDefaultAuditService(),
     }),
+  )
+
+  app.use(
+    '/api',
+    (request, response, next) => {
+      if (
+        !supplierService &&
+        (request.path === '/policies' || request.path.startsWith('/suppliers'))
+      ) {
+        response.setHeader('X-AuditTrace-Persistence', 'memory-demo')
+      }
+      next()
+    },
+    createSupplierRoutes(resolvedSupplierService),
   )
   app.use(apiNotFoundHandler)
   app.use(apiErrorHandler)
