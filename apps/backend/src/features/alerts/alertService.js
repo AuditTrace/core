@@ -252,9 +252,18 @@ export function createAlertsService(dependencies) {
   let sequence = 0
   let mutationVersion = 0
   const reviewingAlertIds = new Set()
-  const inconsistentAlertIds = new Set()
+  /** @type {Map<string, object>} */
+  const inconsistentAlertSnapshots = new Map()
   /** @type {Map<string, object>} */
   const pendingReviewSnapshots = new Map()
+
+  function getOverriddenSnapshot(alertId) {
+    return (
+      pendingReviewSnapshots.get(alertId) ??
+      inconsistentAlertSnapshots.get(alertId) ??
+      null
+    )
+  }
 
   function cloneAlertSnapshot(alert) {
     return {
@@ -299,7 +308,7 @@ export function createAlertsService(dependencies) {
         return null
       }
 
-      if (inconsistentAlertIds.has(nextId)) {
+      if (inconsistentAlertSnapshots.has(nextId)) {
         const err = createDomainError(
           'PERSISTENCE_ERROR',
           `Alert requires reconciliation after audit and rollback failure: ${nextId}`,
@@ -314,7 +323,7 @@ export function createAlertsService(dependencies) {
 
       const alert = await alertRepository.findById(nextId)
 
-      if (inconsistentAlertIds.has(nextId)) {
+      if (inconsistentAlertSnapshots.has(nextId)) {
         const err = createDomainError(
           'PERSISTENCE_ERROR',
           `Alert requires reconciliation after audit and rollback failure: ${nextId}`,
@@ -468,7 +477,7 @@ export function createAlertsService(dependencies) {
     const normalizedJustification = justification.trim()
     const normalizedDecision = parseReviewDecision(decision)
 
-    if (inconsistentAlertIds.has(normalizedAlertId)) {
+    if (inconsistentAlertSnapshots.has(normalizedAlertId)) {
       const err = createDomainError(
         'PERSISTENCE_ERROR',
         `Alert requires reconciliation before review: ${normalizedAlertId}`,
@@ -544,7 +553,10 @@ export function createAlertsService(dependencies) {
           })
           mutationVersion += 1
         } catch (rollbackError) {
-          inconsistentAlertIds.add(normalizedAlertId)
+          inconsistentAlertSnapshots.set(
+            normalizedAlertId,
+            cloneAlertSnapshot(existing),
+          )
           mutationVersion += 1
           const combinedError = createDomainError(
             'PERSISTENCE_ERROR',
@@ -602,14 +614,16 @@ export function createAlertsService(dependencies) {
     while (true) {
       const observedVersion = mutationVersion
 
-      if (pendingReviewSnapshots.has(normalizedId)) {
-        return cloneAlertSnapshot(pendingReviewSnapshots.get(normalizedId))
+      const snapshotBefore = getOverriddenSnapshot(normalizedId)
+      if (snapshotBefore) {
+        return cloneAlertSnapshot(snapshotBefore)
       }
 
       const alert = await alertRepository.findById(normalizedId)
 
-      if (pendingReviewSnapshots.has(normalizedId)) {
-        return cloneAlertSnapshot(pendingReviewSnapshots.get(normalizedId))
+      const snapshotAfter = getOverriddenSnapshot(normalizedId)
+      if (snapshotAfter) {
+        return cloneAlertSnapshot(snapshotAfter)
       }
 
       if (observedVersion !== mutationVersion) {
@@ -629,7 +643,7 @@ export function createAlertsService(dependencies) {
    * Leituras e filtros não alteram a ordem da fila FIFO nem expõem revisões não confirmadas.
    *
    * Complexidade Big O: O(n + E) no pior caso quando há revisões em andamento
-   * (varredura completa com cópia defensiva de evidências e substituição por snapshot).
+   * ou pendentes de reconciliação (varredura completa com cópia defensiva).
    *
    * @param {{ filters?: object }} [params]
    * @returns {Promise<object[]>}
@@ -649,9 +663,10 @@ export function createAlertsService(dependencies) {
 
     while (true) {
       const observedVersion = mutationVersion
-      const hasPendingSnapshots = pendingReviewSnapshots.size > 0
+      const hasOverriddenSnapshots =
+        pendingReviewSnapshots.size > 0 || inconsistentAlertSnapshots.size > 0
 
-      const rows = hasPendingSnapshots
+      const rows = hasOverriddenSnapshots
         ? await alertRepository.findAll()
         : await alertRepository.findAll({ filters: normalizedFilters })
 
@@ -659,15 +674,14 @@ export function createAlertsService(dependencies) {
         continue
       }
 
-      if (!hasPendingSnapshots) {
+      if (!hasOverriddenSnapshots) {
         return rows
       }
 
-      const consistent = rows.map((item) =>
-        pendingReviewSnapshots.has(item.id)
-          ? cloneAlertSnapshot(pendingReviewSnapshots.get(item.id))
-          : item,
-      )
+      const consistent = rows.map((item) => {
+        const snapshot = getOverriddenSnapshot(item.id)
+        return snapshot ? cloneAlertSnapshot(snapshot) : item
+      })
 
       return consistent.filter((alert) =>
         matchesNormalizedFilters(alert, normalizedFilters),
