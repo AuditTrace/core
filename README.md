@@ -106,6 +106,7 @@ npm run dev:backend
 - Apoio inicial de IA utilizado para ideação, consolidação de escopo e design preliminar, sujeito à revisão, validação técnica e adaptação contínua pela equipe durante a implementação.
 - Uso de IA na reformulação do App Shell para comparar os mockups com o layout, implementar a navegação compartilhada e registrar as aplicações previstas da Trace.
 - Uso de IA na consolidação das cinco variantes da Trace, na integração ao popover, ao componente de estado vazio e à página 404 e na validação em desktop e mobile.
+- Uso de IA na implementação das páginas públicas a partir do protótipo aprovado, na integração da seleção demonstrativa à store existente e na verificação visual e de navegação no navegador. A frente de arquitetura, UI/UX e integração é atribuída conforme a [divisão de tarefas](docs/DIVISAO_DE_TAREFAS.md#victória-maciel--arquitetura-uiux-e-integração).
 
 ## Contribuidores
 
