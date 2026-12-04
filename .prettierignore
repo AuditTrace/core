@@ -5,3 +5,5 @@ coverage/
 .npm-cache/
 package-lock.json
 README.md
+
+/references/

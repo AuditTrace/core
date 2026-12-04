@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict'
+import { after, afterEach, before, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { createServer } from 'vite'
+
+const frontendRoot = fileURLToPath(new URL('..', import.meta.url))
+const previousApiBaseUrl = process.env.VITE_API_BASE_URL
+const originalFetch = globalThis.fetch
+const originalLocation = globalThis.location
+let vite
+let apiClient
+let ApiError
+
+before(async () => {
+  process.env.VITE_API_BASE_URL = '/api'
+  vite = await createServer({
+    root: frontendRoot,
+    configFile: `${frontendRoot}/vite.config.js`,
+    logLevel: 'silent',
+    server: { middlewareMode: true },
+    appType: 'custom',
+  })
+  ;({ apiClient, ApiError } = await vite.ssrLoadModule(
+    '/src/shared/api/apiClient.js',
+  ))
+  globalThis.location = { origin: 'http://localhost:5173' }
+})
+
+after(async () => {
+  await vite?.close()
+  globalThis.fetch = originalFetch
+  if (originalLocation === undefined) {
+    delete globalThis.location
+  } else {
+    globalThis.location = originalLocation
+  }
+  if (previousApiBaseUrl === undefined) {
+    delete process.env.VITE_API_BASE_URL
+  } else {
+    process.env.VITE_API_BASE_URL = previousApiBaseUrl
+  }
+})
+
+afterEach(() => {
+  globalThis.fetch = originalFetch
+})
+
+test('normalizes success envelopes and composes query parameters', async () => {
+  let requestedUrl
+  let requestOptions
+  globalThis.fetch = async (url, options) => {
+    requestedUrl = new URL(url)
+    requestOptions = options
+    return new Response(JSON.stringify({ data: [{ id: 'PO-1042' }] }), {
+      status: 200,
+    })
+  }
+
+  const data = await apiClient.get('/purchases', {
+    query: { status: 'pending', tag: ['a', 'b'], ignored: null },
+  })
+
+  assert.deepEqual(data, [{ id: 'PO-1042' }])
+  assert.equal(requestedUrl.pathname, '/api/purchases')
+  assert.equal(requestedUrl.searchParams.get('status'), 'pending')
+  assert.deepEqual(requestedUrl.searchParams.getAll('tag'), ['a', 'b'])
+  assert.equal(requestedUrl.searchParams.has('ignored'), false)
+  assert.equal(requestOptions.method, 'GET')
+})
+
+test('sends JSON bodies and honors configured headers', async () => {
+  let requestOptions
+  globalThis.fetch = async (_url, options) => {
+    requestOptions = options
+    return new Response(JSON.stringify({ data: { created: true } }), {
+      status: 201,
+    })
+  }
+
+  const result = await apiClient.post(
+    '/purchases',
+    { amountCents: 100 },
+    { headers: { 'x-request-id': 'req-1' } },
+  )
+
+  assert.deepEqual(result, { created: true })
+  assert.equal(requestOptions.method, 'POST')
+  assert.equal(requestOptions.headers.get('content-type'), 'application/json')
+  assert.equal(requestOptions.headers.get('x-request-id'), 'req-1')
+  assert.deepEqual(JSON.parse(requestOptions.body), { amountCents: 100 })
+})
+
+test('returns null for HTTP 204 and empty success bodies', async () => {
+  globalThis.fetch = async () => new Response(null, { status: 204 })
+  assert.equal(await apiClient.delete('/purchases/PO-1042'), null)
+
+  globalThis.fetch = async () => new Response(null, { status: 200 })
+  assert.equal(await apiClient.get('/empty'), null)
+})
+
+test('normalizes API error envelopes', async () => {
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify({
+        error: {
+          code: 'CONFLICT',
+          message: 'The operation conflicts with the current state.',
+          details: [{ field: 'status' }],
+        },
+      }),
+      { status: 409 },
+    )
+
+  await assert.rejects(apiClient.patch('/purchases/PO-1042', {}), (error) => {
+    assert.ok(error instanceof ApiError)
+    assert.equal(error.code, 'CONFLICT')
+    assert.equal(error.status, 409)
+    assert.deepEqual(error.details, [{ field: 'status' }])
+    return true
+  })
+})
+
+test('classifies malformed and unexpected response envelopes', async () => {
+  globalThis.fetch = async () => new Response('not-json', { status: 200 })
+  await assert.rejects(apiClient.get('/bad-json'), {
+    code: 'UNEXPECTED_RESPONSE',
+    status: 200,
+  })
+
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ result: 'missing data envelope' }), {
+      status: 200,
+    })
+  await assert.rejects(apiClient.get('/bad-envelope'), {
+    code: 'UNEXPECTED_RESPONSE',
+    status: 200,
+  })
+})
+
+test('classifies network failures', async () => {
+  globalThis.fetch = async () => {
+    throw new TypeError('network details')
+  }
+
+  await assert.rejects(apiClient.get('/offline'), (error) => {
+    assert.ok(error instanceof ApiError)
+    assert.equal(error.code, 'NETWORK_ERROR')
+    assert.equal(error.status, null)
+    assert.doesNotMatch(error.message, /network details/)
+    return true
+  })
+})
+
+test('classifies cancellation before a response', async () => {
+  const controller = new AbortController()
+  controller.abort()
+  globalThis.fetch = async () => {
+    throw new DOMException('Aborted', 'AbortError')
+  }
+
+  await assert.rejects(
+    apiClient.get('/cancel-before-response', { signal: controller.signal }),
+    { code: 'REQUEST_ABORTED' },
+  )
+})
+
+test('classifies cancellation while reading the response body', async () => {
+  const controller = new AbortController()
+  const response = new Response(null, { status: 200 })
+  Object.defineProperty(response, 'text', {
+    value: () =>
+      new Promise((_resolve, reject) => {
+        controller.signal.addEventListener(
+          'abort',
+          () => reject(new DOMException('Aborted', 'AbortError')),
+          { once: true },
+        )
+      }),
+  })
+  globalThis.fetch = async () => response
+
+  const pendingRequest = apiClient.get('/cancel-during-body', {
+    signal: controller.signal,
+  })
+  setTimeout(() => controller.abort(), 0)
+
+  await assert.rejects(pendingRequest, { code: 'REQUEST_ABORTED' })
+})
