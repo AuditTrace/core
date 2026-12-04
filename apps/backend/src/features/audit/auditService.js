@@ -64,7 +64,7 @@ function copyEvent(event) {
     ...event,
     evidenceData:
       event.evidenceData === undefined
-        ? undefined
+        ? null
         : cloneJson(event.evidenceData, 'evidenceData'),
   }
 }
@@ -96,7 +96,7 @@ function validateAuditFilters(filters = {}) {
     )
   }
 
-  const order = filters.order ?? 'asc'
+  const order = filters.order === undefined ? 'asc' : filters.order
   if (order !== 'asc' && order !== 'desc') {
     throw createAuditError('VALIDATION_ERROR', 'order must be asc or desc.')
   }
@@ -108,6 +108,13 @@ function cloneAuditList(events) {
   const list = createAuditLinkedList()
   let previousEventId = null
   for (const event of events) {
+    if (!event || typeof event !== 'object' || Array.isArray(event)) {
+      throw createAuditError(
+        'PERSISTENCE_ERROR',
+        'Stored audit history is invalid.',
+      )
+    }
+
     if (event.previousEventId !== previousEventId) {
       throw createAuditError(
         'PERSISTENCE_ERROR',
@@ -141,13 +148,14 @@ function createSerialExecutor() {
 /**
  * Cria os casos de uso públicos da feature `audit`.
  *
- * A projeção ligada é reconstruída da persistência antes de consultas e
- * inserções. A escrita no banco ocorre antes da atualização da lista.
+ * A projeção ligada é reconstruída da persistência antes de consultas. A
+ * escrita no banco ocorre antes da atualização da lista.
  *
  * @param {{
  *   auditRepository: {
  *     save: (event: object) => Promise<object>,
  *     findById: (eventId: string) => Promise<object | null>,
+ *     findLast: () => Promise<object | null>,
  *     findAll: (params?: { order?: 'asc' | 'desc' }) => Promise<object[]>
  *   },
  *   evidenceRepository: {
@@ -161,6 +169,7 @@ export function createAuditService({ auditRepository, evidenceRepository }) {
     !auditRepository ||
     typeof auditRepository.save !== 'function' ||
     typeof auditRepository.findById !== 'function' ||
+    typeof auditRepository.findLast !== 'function' ||
     typeof auditRepository.findAll !== 'function'
   ) {
     throw createAuditError(
@@ -195,9 +204,8 @@ export function createAuditService({ auditRepository, evidenceRepository }) {
   }
 
   /**
-   * Persiste o evento antes de anexá-lo à projeção ligada.
-   * A consulta do histórico para obter o predecessor custa O(n); a operação
-   * `append` da estrutura, isoladamente, custa O(1) médio.
+   * Persiste o evento antes de anexá-lo à projeção ligada. A busca da cauda
+   * retorna um único registro ordenado por índice; `append` custa O(1) médio.
    *
    * @param {{
    *   eventType: string,
@@ -212,7 +220,8 @@ export function createAuditService({ auditRepository, evidenceRepository }) {
    * @param {{ transaction?: object }} [options]
    * @returns {Promise<object>}
    */
-  async function appendAuditEvent(input, { transaction } = {}) {
+  async function appendAuditEvent(input, options = {}) {
+    const { transaction } = options ?? {}
     requireRecord(input, 'input')
     if (transaction !== undefined) {
       throw createAuditError(
@@ -242,26 +251,39 @@ export function createAuditService({ auditRepository, evidenceRepository }) {
       ),
       correlationId: optionalText(input.correlationId, 'correlationId'),
       details: optionalText(input.details, 'details'),
-      evidenceData: cloneJson(input.evidenceData, 'evidenceData'),
+      evidenceData: cloneJson(input.evidenceData, 'evidenceData') ?? null,
     }
 
     return runSerial(async () => {
-      await loadAuditHistory()
-      const previousEvent = linkedList.getLast()
+      const previousEvent = await auditRepository.findLast()
+      if (
+        previousEvent !== null &&
+        (!previousEvent ||
+          typeof previousEvent !== 'object' ||
+          typeof previousEvent.id !== 'string')
+      ) {
+        throw createAuditError(
+          'PERSISTENCE_ERROR',
+          'Stored audit history is invalid.',
+        )
+      }
+
       const eventToPersist = {
         ...event,
         previousEventId: previousEvent?.id ?? null,
       }
       const persistedEvent = await auditRepository.save(eventToPersist)
 
-      try {
-        linkedList.append(persistedEvent)
-      } catch {
-        await loadAuditHistory()
-        throw createAuditError(
-          'PERSISTENCE_ERROR',
-          'Audit history was saved but could not be projected.',
-        )
+      if ((linkedList.getLast()?.id ?? null) === (previousEvent?.id ?? null)) {
+        try {
+          linkedList.append(persistedEvent)
+        } catch {
+          await loadAuditHistory()
+          throw createAuditError(
+            'PERSISTENCE_ERROR',
+            'Audit history was saved but could not be projected.',
+          )
+        }
       }
 
       return copyEvent(persistedEvent)
@@ -315,7 +337,8 @@ export function createAuditService({ auditRepository, evidenceRepository }) {
    * @param {{ transaction?: object }} [options]
    * @returns {Promise<object>}
    */
-  async function createEvidence(input, { transaction } = {}) {
+  async function createEvidence(input, options = {}) {
+    const { transaction } = options ?? {}
     requireRecord(input, 'input')
     if (transaction !== undefined) {
       throw createAuditError(
@@ -333,10 +356,6 @@ export function createAuditService({ auditRepository, evidenceRepository }) {
       )
     }
 
-    if (auditEventId && !(await auditRepository.findById(auditEventId))) {
-      throw createAuditError('NOT_FOUND', 'Audit event was not found.')
-    }
-
     const evidence = {
       id: `EVD-${randomUUID()}`,
       alertId,
@@ -347,7 +366,19 @@ export function createAuditService({ auditRepository, evidenceRepository }) {
         'externalReference',
       ),
     }
-    return evidenceRepository.save(evidence)
+
+    if (auditEventId && !(await auditRepository.findById(auditEventId))) {
+      throw createAuditError('NOT_FOUND', 'Audit event was not found.')
+    }
+
+    const saved = await evidenceRepository.save(evidence)
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) {
+      throw createAuditError(
+        'PERSISTENCE_ERROR',
+        'Stored evidence data is invalid.',
+      )
+    }
+    return { ...saved }
   }
 
   /**
@@ -381,6 +412,16 @@ export function createAuditService({ auditRepository, evidenceRepository }) {
     }
     const evidence = await evidenceRepository.findAll(normalizedFilters)
     if (!Array.isArray(evidence)) {
+      throw createAuditError(
+        'PERSISTENCE_ERROR',
+        'Stored evidence data is invalid.',
+      )
+    }
+    if (
+      evidence.some(
+        (item) => !item || typeof item !== 'object' || Array.isArray(item),
+      )
+    ) {
       throw createAuditError(
         'PERSISTENCE_ERROR',
         'Stored evidence data is invalid.',

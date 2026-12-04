@@ -7,6 +7,10 @@ import {
 
 function createSupabaseFixture(result) {
   const calls = []
+  function getResult() {
+    return typeof result === 'function' ? result(calls) : result
+  }
+
   const query = {
     insert(value) {
       calls.push({ method: 'insert', value })
@@ -24,14 +28,22 @@ function createSupabaseFixture(result) {
       calls.push({ method: 'order', column, options })
       return this
     },
+    limit(value) {
+      calls.push({ method: 'limit', value })
+      return this
+    },
+    range(from, to) {
+      calls.push({ method: 'range', from, to })
+      return this
+    },
     single() {
-      return Promise.resolve(result)
+      return Promise.resolve(getResult())
     },
     maybeSingle() {
-      return Promise.resolve(result)
+      return Promise.resolve(getResult())
     },
     then(resolve, reject) {
-      return Promise.resolve(result).then(resolve, reject)
+      return Promise.resolve(getResult()).then(resolve, reject)
     },
   }
 
@@ -155,9 +167,142 @@ test('Supabase audit reads are ordered by the persisted sequence number', async 
   })
 
   assert.deepEqual(await repository.findAll(), [])
-  assert.deepEqual(fixture.calls.at(-1), {
-    method: 'order',
-    column: 'sequence_number',
-    options: { ascending: true },
+  assert.deepEqual(
+    fixture.calls.find((call) => call.method === 'order'),
+    {
+      method: 'order',
+      column: 'sequence_number',
+      options: { ascending: true },
+    },
+  )
+  assert.deepEqual(
+    fixture.calls.find((call) => call.method === 'range'),
+    {
+      method: 'range',
+      from: 0,
+      to: 999,
+    },
+  )
+})
+
+test('Supabase audit findLast queries only the highest sequence number', async () => {
+  const row = {
+    id: 'EVT-003',
+    sequence_number: 3,
+    previous_event_id: 'EVT-002',
+    entity_type: 'purchase_order',
+    entity_id: 'PO-1042',
+    event_type: 'purchase_updated',
+    actor_id: null,
+    related_policy_code: null,
+    correlation_id: null,
+    details: null,
+    evidence_data: null,
+    created_at: '2026-12-04T10:00:00.000Z',
+  }
+  const fixture = createSupabaseFixture({ data: row, error: null })
+  const repository = createSupabaseAuditRepository({
+    clientProvider: () => fixture.client,
+  })
+
+  assert.equal((await repository.findLast()).id, 'EVT-003')
+  assert.deepEqual(
+    fixture.calls.find((call) => call.method === 'order'),
+    {
+      method: 'order',
+      column: 'sequence_number',
+      options: { ascending: false },
+    },
+  )
+  assert.deepEqual(
+    fixture.calls.find((call) => call.method === 'limit'),
+    {
+      method: 'limit',
+      value: 1,
+    },
+  )
+})
+
+test('Supabase audit findAll paginates beyond the PostgREST row limit', async () => {
+  const rows = Array.from({ length: 1002 }, (_, index) => ({
+    id: `EVT-${index + 1}`,
+    sequence_number: index + 1,
+    previous_event_id: index === 0 ? null : `EVT-${index}`,
+    entity_type: 'purchase_order',
+    entity_id: 'PO-1042',
+    event_type: 'purchase_updated',
+    actor_id: null,
+    related_policy_code: null,
+    correlation_id: null,
+    details: null,
+    evidence_data: null,
+    created_at: '2026-12-04T10:00:00.000Z',
+  }))
+  const fixture = createSupabaseFixture((calls) => {
+    const range = calls.filter((call) => call.method === 'range').at(-1)
+    return {
+      data: rows.slice(range.from, range.to + 1),
+      error: null,
+    }
+  })
+  const repository = createSupabaseAuditRepository({
+    clientProvider: () => fixture.client,
+  })
+
+  assert.equal((await repository.findAll()).length, 1002)
+  assert.deepEqual(
+    fixture.calls
+      .filter((call) => call.method === 'range')
+      .map(({ from, to }) => [from, to]),
+    [
+      [0, 999],
+      [1000, 1999],
+    ],
+  )
+})
+
+test('Supabase repositories surface invalid rows and preserve unavailable errors', async () => {
+  const invalidAuditFixture = createSupabaseFixture({
+    data: [null],
+    error: null,
+  })
+  const auditRepository = createSupabaseAuditRepository({
+    clientProvider: () => invalidAuditFixture.client,
+  })
+  await assert.rejects(auditRepository.findAll(), {
+    code: 'PERSISTENCE_ERROR',
+  })
+
+  const invalidEvidenceFixture = createSupabaseFixture({
+    data: [null],
+    error: null,
+  })
+  const evidenceRepository = createSupabaseEvidenceRepository({
+    clientProvider: () => invalidEvidenceFixture.client,
+  })
+  await assert.rejects(evidenceRepository.findAll(), {
+    code: 'PERSISTENCE_ERROR',
+  })
+
+  const unavailableError = new Error('Supabase is unavailable')
+  unavailableError.code = 'SUPABASE_UNAVAILABLE'
+  const unavailableFixture = createSupabaseFixture(
+    Promise.reject(unavailableError),
+  )
+  const unavailableAuditRepository = createSupabaseAuditRepository({
+    clientProvider: () => unavailableFixture.client,
+  })
+  await assert.rejects(unavailableAuditRepository.findAll(), {
+    code: 'SUPABASE_UNAVAILABLE',
+  })
+
+  const unavailableEvidenceFixture = createSupabaseFixture(
+    Promise.reject(unavailableError),
+  )
+  const unavailableEvidenceRepository = createSupabaseEvidenceRepository({
+    clientProvider: () => unavailableEvidenceFixture.client,
+  })
+  await assert.rejects(unavailableEvidenceRepository.findAll(), {
+    code: 'SUPABASE_UNAVAILABLE',
   })
 })

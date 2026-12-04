@@ -27,13 +27,14 @@ function formatDate(value) {
 }
 
 function formatEventType(value) {
-  return value.replaceAll('_', ' ')
+  return String(value ?? '').replaceAll('_', ' ')
 }
 
 function AuditPage() {
   const [events, setEvents] = useState([])
   const [search, setSearch] = useState('')
   const [entityType, setEntityType] = useState('')
+  const [order, setOrder] = useState('desc')
   const [isLoading, setIsLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState('')
   const [reloadVersion, setReloadVersion] = useState(0)
@@ -43,7 +44,7 @@ function AuditPage() {
 
     apiClient
       .get('/audit-events', {
-        query: { order: 'desc' },
+        query: { order },
         signal: controller.signal,
       })
       .then((result) => {
@@ -68,12 +69,18 @@ function AuditPage() {
       })
 
     return () => controller.abort()
-  }, [reloadVersion])
+  }, [order, reloadVersion])
 
   function reloadEvents() {
     setIsLoading(true)
     setErrorMessage('')
     setReloadVersion((version) => version + 1)
+  }
+
+  function toggleOrder() {
+    setIsLoading(true)
+    setErrorMessage('')
+    setOrder((currentOrder) => (currentOrder === 'desc' ? 'asc' : 'desc'))
   }
 
   const filteredEvents = useMemo(() => {
@@ -91,8 +98,12 @@ function AuditPage() {
       const searchableText = [
         event.eventType,
         event.entityType,
+        ENTITY_LABELS[event.entityType],
         event.entityId,
+        event.id,
         event.actorId,
+        event.relatedPolicyCode,
+        event.correlationId,
         event.details,
       ]
         .filter(Boolean)
@@ -126,7 +137,7 @@ function AuditPage() {
 
       <section
         aria-label="Filtros do histórico"
-        className="grid gap-3 rounded-xl border border-border bg-surface p-4 sm:grid-cols-[minmax(0,1fr)_16rem]"
+        className="grid gap-3 rounded-xl border border-border bg-surface p-4 sm:grid-cols-[minmax(0,1fr)_16rem] lg:grid-cols-[minmax(0,1fr)_16rem_auto]"
       >
         <label className="relative block">
           <span className="sr-only">Buscar eventos</span>
@@ -158,6 +169,17 @@ function AuditPage() {
             ))}
           </select>
         </label>
+
+        <button
+          type="button"
+          className="min-h-10 rounded-lg border border-border bg-background px-3 text-sm font-medium text-text-primary transition-colors hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          onClick={toggleOrder}
+          aria-label="Alternar ordenação do histórico"
+        >
+          {order === 'desc'
+            ? 'Mais recentes primeiro'
+            : 'Mais antigos primeiro'}
+        </button>
       </section>
 
       {errorMessage ? (
@@ -233,8 +255,17 @@ function AuditPage() {
                     </span>
                   </span>
                   {event.actorId && <span>Ator: {event.actorId}</span>}
+                  <span>
+                    Evento anterior:{' '}
+                    <span className="font-medium text-text-primary">
+                      {event.previousEventId ?? 'Raiz da cadeia'}
+                    </span>
+                  </span>
                   {event.relatedPolicyCode && (
                     <span>Política: {event.relatedPolicyCode}</span>
+                  )}
+                  {event.correlationId && (
+                    <span>Correlação: {event.correlationId}</span>
                   )}
                   {event.sequenceNumber !== undefined && (
                     <span>Sequência: {event.sequenceNumber}</span>

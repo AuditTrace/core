@@ -1,6 +1,6 @@
 # Contratos da API e dos módulos
 
-**Status:** os envelopes e a infraestrutura HTTP compartilhada estão implementados. `GET /api/health` e `GET /api/audit-events` são endpoints operacionais; os demais endpoints de domínio continuam propostos. A consulta de auditoria usa o contrato `audit_events` do schema v2 da PR #13, ainda dependente da integração desse schema em `develop`. A interface é em português; API e código são em inglês.
+**Status:** os envelopes e a infraestrutura HTTP compartilhada estão implementados. `GET /api/health` e `GET /api/audit-events` são endpoints operacionais; os demais endpoints de domínio continuam propostos. A consulta de auditoria usa o contrato `audit_events` do schema v2 da PR #13, já integrado em `develop`. A interface é em português; API e código são em inglês.
 
 ## Princípios do contrato
 

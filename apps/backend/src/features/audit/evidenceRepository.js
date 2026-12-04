@@ -8,6 +8,10 @@ function createEvidenceError(code, message) {
 }
 
 function mapEvidenceRow(row) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) {
+    throw createEvidenceError('PERSISTENCE_ERROR', 'Evidence data is invalid.')
+  }
+
   return {
     id: row.id,
     alertId: row.alert_id,
@@ -75,6 +79,7 @@ export function createSupabaseEvidenceRepository({ clientProvider }) {
           'NOT_FOUND',
           'VALIDATION_ERROR',
           'PERSISTENCE_ERROR',
+          'SUPABASE_UNAVAILABLE',
         ].includes(error?.code)
       ) {
         throw error

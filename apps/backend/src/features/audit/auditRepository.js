@@ -1,5 +1,6 @@
 const AUDIT_EVENT_COLUMNS =
   'id,sequence_number,previous_event_id,entity_type,entity_id,event_type,actor_id,related_policy_code,correlation_id,details,evidence_data,created_at'
+const AUDIT_PAGE_SIZE = 1000
 
 function createAuditError(code, message) {
   const error = new Error(message)
@@ -37,6 +38,10 @@ function mapDatabaseError(error) {
 }
 
 function mapAuditRow(row) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) {
+    throw createAuditError('PERSISTENCE_ERROR', 'Audit data is invalid.')
+  }
+
   return {
     id: row.id,
     sequenceNumber: row.sequence_number,
@@ -93,6 +98,7 @@ export function createSupabaseAuditRepository({ clientProvider }) {
           'NOT_FOUND',
           'VALIDATION_ERROR',
           'PERSISTENCE_ERROR',
+          'SUPABASE_UNAVAILABLE',
         ].includes(error?.code)
       ) {
         throw error
@@ -125,7 +131,20 @@ export function createSupabaseAuditRepository({ clientProvider }) {
         .eq('id', eventId)
         .maybeSingle(),
     )
-    return row ? mapAuditRow(row) : null
+    return row === null ? null : mapAuditRow(row)
+  }
+
+  async function findLast() {
+    const client = clientProvider()
+    const row = await execute(
+      client
+        .from('audit_events')
+        .select(AUDIT_EVENT_COLUMNS)
+        .order('sequence_number', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    )
+    return row === null ? null : mapAuditRow(row)
   }
 
   async function findAll({ order = 'asc' } = {}) {
@@ -134,19 +153,28 @@ export function createSupabaseAuditRepository({ clientProvider }) {
     }
 
     const client = clientProvider()
-    const rows = await execute(
-      client
-        .from('audit_events')
-        .select(AUDIT_EVENT_COLUMNS)
-        .order('sequence_number', { ascending: order === 'asc' }),
-    )
-    if (!Array.isArray(rows)) {
-      throw createAuditError('PERSISTENCE_ERROR', 'Audit data is invalid.')
+    const rows = []
+    for (let offset = 0; ; offset += AUDIT_PAGE_SIZE) {
+      const page = await execute(
+        client
+          .from('audit_events')
+          .select(AUDIT_EVENT_COLUMNS)
+          .order('sequence_number', { ascending: order === 'asc' })
+          .range(offset, offset + AUDIT_PAGE_SIZE - 1),
+      )
+      if (!Array.isArray(page)) {
+        throw createAuditError('PERSISTENCE_ERROR', 'Audit data is invalid.')
+      }
+
+      rows.push(...page)
+      if (page.length < AUDIT_PAGE_SIZE) {
+        break
+      }
     }
     return rows.map(mapAuditRow)
   }
 
-  return { save, findById, findAll }
+  return { save, findById, findLast, findAll }
 }
 
 /**
@@ -159,6 +187,7 @@ export function createInMemoryAuditRepository() {
   /** @type {Map<string, string>} predecessor ID -> successor ID */
   const successorsByPredecessor = new Map()
   let rootId = null
+  let lastEventId = null
   let sequenceNumber = 0
 
   async function save(event) {
@@ -170,10 +199,12 @@ export function createInMemoryAuditRepository() {
       if (rootId !== null) {
         throw createAuditError('CONFLICT', 'Audit chain already has a root.')
       }
-    } else if (
-      !eventsById.has(event.previousEventId) ||
-      successorsByPredecessor.has(event.previousEventId)
-    ) {
+    } else if (!eventsById.has(event.previousEventId)) {
+      throw createAuditError(
+        'NOT_FOUND',
+        'Audit event predecessor was not found.',
+      )
+    } else if (successorsByPredecessor.has(event.previousEventId)) {
       throw createAuditError('CONFLICT', 'Audit event predecessor is invalid.')
     }
 
@@ -184,6 +215,7 @@ export function createInMemoryAuditRepository() {
       createdAt: new Date().toISOString(),
     })
     eventsById.set(stored.id, stored)
+    lastEventId = stored.id
 
     if (stored.previousEventId === null) {
       rootId = stored.id
@@ -196,6 +228,11 @@ export function createInMemoryAuditRepository() {
 
   async function findById(eventId) {
     const event = eventsById.get(eventId)
+    return event ? cloneEvent(event) : null
+  }
+
+  async function findLast() {
+    const event = eventsById.get(lastEventId)
     return event ? cloneEvent(event) : null
   }
 
@@ -213,5 +250,5 @@ export function createInMemoryAuditRepository() {
     return events.map(cloneEvent)
   }
 
-  return { save, findById, findAll }
+  return { save, findById, findLast, findAll }
 }

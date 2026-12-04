@@ -7,7 +7,7 @@
  * - getLast: O(1) em tempo e espaço.
  * - size: O(1) em tempo e espaço.
  * - isEmpty: O(1) em tempo e espaço.
- * - toArray: O(n) em tempo e espaço.
+ * - toArray: O(n) em tempo e espaço, incluindo a acumuladora e a pilha recursiva.
  * - clear: O(n) em tempo para limpar o índice e O(1) espaço adicional.
  *
  * @returns {{
@@ -70,7 +70,11 @@ export function createAuditLinkedList() {
    * @returns {object | null}
    */
   function findById(id) {
-    const node = nodesById.get(id)
+    if (typeof id !== 'string') {
+      return null
+    }
+
+    const node = nodesById.get(id.trim())
     return node ? node.value : null
   }
 
@@ -102,20 +106,22 @@ export function createAuditLinkedList() {
   }
 
   /**
-   * Copia as referências dos eventos na ordem de inserção em O(n).
+   * Copia recursivamente as referências dos eventos em O(n), usando uma
+   * acumuladora para preservar a ordem de inserção.
    *
    * @returns {object[]}
    */
   function toArray() {
-    const events = []
-    let current = head
+    function collect(current, accumulator) {
+      if (current === null) {
+        return accumulator
+      }
 
-    while (current !== null) {
-      events.push(current.value)
-      current = current.next
+      accumulator.push(current.value)
+      return collect(current.next, accumulator)
     }
 
-    return events
+    return collect(head, [])
   }
 
   /**

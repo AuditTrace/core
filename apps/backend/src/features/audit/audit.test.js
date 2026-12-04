@@ -46,6 +46,10 @@ async function runAuditTests() {
   assert(list.getLast() === second, 'getLast must return the latest event')
   assert(list.findById('EVT-001') === first, 'findById must find the event')
   assert(
+    list.findById(' EVT-001 ') === first,
+    'findById must trim surrounding whitespace',
+  )
+  assert(
     JSON.stringify(list.toArray()) === JSON.stringify([first, second]),
     'toArray must preserve insertion order',
   )
@@ -100,6 +104,38 @@ async function runAuditTests() {
     secondPersisted.sequenceNumber > firstPersisted.sequenceNumber,
     'Persisted sequence numbers must increase',
   )
+  assert(
+    secondPersisted.evidenceData === null,
+    'Missing evidenceData must be normalized to null',
+  )
+  let savedEvent
+  const normalizationService = createAuditService({
+    auditRepository: {
+      async save(event) {
+        savedEvent = event
+        return { ...event }
+      },
+      async findById() {
+        return null
+      },
+      async findLast() {
+        return null
+      },
+      async findAll() {
+        return []
+      },
+    },
+    evidenceRepository: createInMemoryEvidenceRepository(),
+  })
+  await normalizationService.appendAuditEvent({
+    eventType: 'evidence_omitted',
+    entityType: 'purchase_order',
+    entityId: 'PO-1042',
+  })
+  assert(
+    savedEvent.evidenceData === null,
+    'appendAuditEvent must persist null for omitted evidenceData',
+  )
 
   const purchaseEvents = await service.listAuditEvents({
     purchaseId: 'PO-1042',
@@ -135,6 +171,11 @@ async function runAuditTests() {
     'purchaseId and supplierId cannot be combined',
   )
   await expectCode(
+    () => service.listAuditEvents({ order: null }),
+    'VALIDATION_ERROR',
+    'A null order must be rejected',
+  )
+  await expectCode(
     () =>
       service.appendAuditEvent({
         eventType: 'invalid_entity',
@@ -162,11 +203,63 @@ async function runAuditTests() {
     concurrentSecond.previousEventId === concurrentFirst.id,
     'Concurrent appends in one service must be serialized into one chain',
   )
+  const nullOptionsEvent = await concurrentService.appendAuditEvent(
+    {
+      eventType: 'third',
+      entityType: 'purchase_order',
+      entityId: 'PO-1042',
+    },
+    null,
+  )
+  assert(
+    nullOptionsEvent.previousEventId === concurrentSecond.id,
+    'appendAuditEvent must accept null options',
+  )
+
+  const danglingRepository = createInMemoryAuditRepository()
+  await expectCode(
+    () =>
+      danglingRepository.save({
+        id: 'EVT-DANGLING',
+        previousEventId: 'EVT-MISSING',
+      }),
+    'NOT_FOUND',
+    'An unknown predecessor must return NOT_FOUND',
+  )
+  const conflictRepository = createInMemoryAuditRepository()
+  await conflictRepository.save({ id: 'EVT-ROOT', previousEventId: null })
+  await expectCode(
+    () =>
+      conflictRepository.save({ id: 'EVT-SECOND-ROOT', previousEventId: null }),
+    'CONFLICT',
+    'A duplicate root must return CONFLICT',
+  )
+  await conflictRepository.save({
+    id: 'EVT-CHILD',
+    previousEventId: 'EVT-ROOT',
+  })
+  await expectCode(
+    () =>
+      conflictRepository.save({
+        id: 'EVT-SECOND-CHILD',
+        previousEventId: 'EVT-ROOT',
+      }),
+    'CONFLICT',
+    'A duplicate successor must return CONFLICT',
+  )
+  await expectCode(
+    () => conflictRepository.save({ id: 'EVT-ROOT', previousEventId: null }),
+    'CONFLICT',
+    'A duplicate event ID must return CONFLICT',
+  )
 
   const failingService = createAuditService({
     auditRepository: {
       async findAll() {
         return []
+      },
+      async findLast() {
+        return null
       },
       async findById() {
         return null
@@ -197,12 +290,10 @@ async function runAuditTests() {
   const inconsistentService = createAuditService({
     auditRepository: {
       async findAll() {
-        return [
-          {
-            id: 'EVT-BROKEN',
-            previousEventId: 'EVT-MISSING',
-          },
-        ]
+        return [null]
+      },
+      async findLast() {
+        return null
       },
       async findById() {
         return null
@@ -216,14 +307,17 @@ async function runAuditTests() {
   await expectCode(
     () => inconsistentService.listAuditEvents(),
     'PERSISTENCE_ERROR',
-    'The service must reject a broken persisted audit chain',
+    'The service must reject null rows in persisted audit history',
   )
 
-  const evidence = await service.createEvidence({
-    auditEventId: firstPersisted.id,
-    title: 'Registro da compra',
-    externalReference: 'DOC-01',
-  })
+  const evidence = await service.createEvidence(
+    {
+      auditEventId: firstPersisted.id,
+      title: 'Registro da compra',
+      externalReference: 'DOC-01',
+    },
+    null,
+  )
   assert(
     evidence.auditEventId === firstPersisted.id,
     'Evidence must retain its audit event reference',
@@ -246,6 +340,115 @@ async function runAuditTests() {
       }),
     'NOT_FOUND',
     'Evidence cannot reference an unknown audit event',
+  )
+
+  let auditLookupCount = 0
+  const validationBeforeIoService = createAuditService({
+    auditRepository: {
+      async save() {
+        throw new Error('Not used in this test')
+      },
+      async findById() {
+        auditLookupCount += 1
+        return null
+      },
+      async findLast() {
+        return null
+      },
+      async findAll() {
+        return []
+      },
+    },
+    evidenceRepository: {
+      async save() {
+        throw new Error('Not used in this test')
+      },
+      async findAll() {
+        return []
+      },
+    },
+  })
+  await expectCode(
+    () =>
+      validationBeforeIoService.createEvidence({
+        auditEventId: 'EVT-001',
+        title: ' ',
+      }),
+    'VALIDATION_ERROR',
+    'Evidence title must be validated before audit repository I/O',
+  )
+  await expectCode(
+    () =>
+      validationBeforeIoService.createEvidence({
+        auditEventId: 'EVT-001',
+        title: 'Documento',
+        externalReference: ' ',
+      }),
+    'VALIDATION_ERROR',
+    'Evidence externalReference must be validated before audit repository I/O',
+  )
+  assert(
+    auditLookupCount === 0,
+    'Invalid evidence must not query the audit repository',
+  )
+
+  const savedEvidence = { id: 'EVD-SAVED', title: 'Documento' }
+  const evidenceCopyService = createAuditService({
+    auditRepository: createInMemoryAuditRepository(),
+    evidenceRepository: {
+      async save() {
+        return savedEvidence
+      },
+      async findAll() {
+        return []
+      },
+    },
+  })
+  const returnedEvidence = await evidenceCopyService.createEvidence(
+    { alertId: 'ALR-001', title: 'Documento' },
+    null,
+  )
+  assert(
+    returnedEvidence !== savedEvidence,
+    'createEvidence must return a shallow copy of the saved record',
+  )
+
+  const invalidSavedEvidenceService = createAuditService({
+    auditRepository: createInMemoryAuditRepository(),
+    evidenceRepository: {
+      async save() {
+        return null
+      },
+      async findAll() {
+        return []
+      },
+    },
+  })
+  await expectCode(
+    () =>
+      invalidSavedEvidenceService.createEvidence({
+        alertId: 'ALR-001',
+        title: 'Documento',
+      }),
+    'PERSISTENCE_ERROR',
+    'The service must reject an invalid saved evidence record',
+  )
+
+  const nullEvidenceService = createAuditService({
+    auditRepository: createInMemoryAuditRepository(),
+    evidenceRepository: {
+      async save() {
+        throw new Error('Not used in this test')
+      },
+      async findAll() {
+        return [null]
+      },
+    },
+  })
+  await expectCode(
+    () => nullEvidenceService.listEvidence(),
+    'PERSISTENCE_ERROR',
+    'The service must reject null evidence records',
   )
 }
 
