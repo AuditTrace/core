@@ -44,6 +44,21 @@ function createTestQueueStub() {
 }
 
 /**
+ * Escritor mínimo de auditoria para testes isolados da feature `alerts`.
+ */
+function createTestAuditWriter() {
+  const events = []
+  return {
+    events,
+    async appendAuditEvent(eventInput) {
+      const event = { id: `EVT-TEST-${events.length + 1}`, ...eventInput }
+      events.push(event)
+      return event
+    },
+  }
+}
+
+/**
  * Executa testes silenciosos com `console.assert` para gerenciamento,
  * classificação por severidade, indexação por `Map`, deduplicação por `Set`
  * e fluxo de revisão de alertas.
@@ -97,11 +112,12 @@ async function runAlertsCoreTests() {
     'Non-string severity must throw VALIDATION_ERROR',
   )
 
-  // 2. Obrigatoriedade de alertQueue na criação do serviço
+  // 2. Obrigatoriedade de alertQueue e auditWriter na criação do serviço
   let missingQueueRejected = false
   try {
     createAlertsService({
       alertRepository: createInMemoryAlertRepository(),
+      auditWriter: createTestAuditWriter(),
     })
   } catch (error) {
     missingQueueRejected = error.code === 'VALIDATION_ERROR'
@@ -109,6 +125,20 @@ async function runAlertsCoreTests() {
   assert(
     missingQueueRejected,
     'createAlertsService without alertQueue must throw VALIDATION_ERROR',
+  )
+
+  let missingAuditWriterRejected = false
+  try {
+    createAlertsService({
+      alertRepository: createInMemoryAlertRepository(),
+      alertQueue: createTestQueueStub(),
+    })
+  } catch (error) {
+    missingAuditWriterRejected = error.code === 'VALIDATION_ERROR'
+  }
+  assert(
+    missingAuditWriterRejected,
+    'createAlertsService without auditWriter must throw VALIDATION_ERROR',
   )
 
   // 3. Criação, indexação por Map, deduplicação por Set e fila após persistência
@@ -381,6 +411,7 @@ async function runAlertsCoreTests() {
       },
     },
     alertQueue: failingQueue,
+    auditWriter: createTestAuditWriter(),
   })
   failingQueue.enqueue('ALT-001')
 
@@ -409,6 +440,7 @@ async function runAlertsCoreTests() {
   const outOfOrderService = createAlertsService({
     alertRepository: outOfOrderRepo,
     alertQueue: outOfOrderQueue,
+    auditWriter: createTestAuditWriter(),
   })
 
   await outOfOrderService.createAlert({
@@ -497,6 +529,7 @@ async function runAlertsCoreTests() {
   const defaultDecisionService = createAlertsService({
     alertRepository: defaultDecisionRepo,
     alertQueue: defaultDecisionQueue,
+    auditWriter: createTestAuditWriter(),
   })
   await defaultDecisionService.createAlert({
     id: 'ALT-200',
@@ -514,17 +547,21 @@ async function runAlertsCoreTests() {
     'Omitted decision must default to acknowledged',
   )
 
-  // Falha em auditWriter.appendAuditEvent não deve desenfileirar da FIFO
+  // Falha em auditWriter.appendAuditEvent deve reverter o alerta e manter a FIFO intacta
   const auditFailRepo = createInMemoryAlertRepository()
   const auditFailQueue = createTestQueueStub()
+  let shouldFailAudit = true
   const auditFailService = createAlertsService({
     alertRepository: auditFailRepo,
     alertQueue: auditFailQueue,
     auditWriter: {
-      async appendAuditEvent() {
-        const err = new Error('Simulated audit persistence error')
-        err.code = 'PERSISTENCE_ERROR'
-        throw err
+      async appendAuditEvent(eventInput) {
+        if (shouldFailAudit) {
+          const err = new Error('Simulated audit persistence error')
+          err.code = 'PERSISTENCE_ERROR'
+          throw err
+        }
+        return { id: 'EVT-RETRY-1', ...eventInput }
       },
     },
   })
@@ -552,6 +589,86 @@ async function runAlertsCoreTests() {
   assert(
     JSON.stringify(auditFailQueue.toArray()) === JSON.stringify(['ALT-300']),
     'Failure in auditWriter.appendAuditEvent must not dequeue from FIFO',
+  )
+
+  const rolledBackAlert = await auditFailService.getAlert({
+    alertId: 'ALT-300',
+  })
+  assert(
+    rolledBackAlert.status === ALERT_STATUSES.OPEN,
+    'Failed audit must roll back alert status to Open',
+  )
+  assert(
+    rolledBackAlert.decision === null &&
+      rolledBackAlert.decisionJustification === null &&
+      rolledBackAlert.reviewedBy === null &&
+      rolledBackAlert.reviewedAt === null,
+    'Failed audit must roll back decision metadata',
+  )
+
+  // Nova tentativa após recuperação da auditoria deve concluir normalmente
+  shouldFailAudit = false
+  const retriedReview = await auditFailService.reviewAlert({
+    alertId: 'ALT-300',
+    actorId: 'USR-019',
+    justification: 'Nova tentativa após falha de auditoria.',
+  })
+  assert(
+    retriedReview.alert.status === ALERT_STATUSES.REVIEWED &&
+      retriedReview.auditEvent?.id === 'EVT-RETRY-1',
+    'Retry after audit failure must succeed and record audit event',
+  )
+  assert(
+    auditFailQueue.toArray().length === 0,
+    'Retry success must dequeue ALT-300 from FIFO',
+  )
+
+  // 12. Revisões simultâneas do mesmo alerta devem bloquear a segunda com CONFLICT
+  const concurrentRepo = createInMemoryAlertRepository()
+  const concurrentQueue = createTestQueueStub()
+  const concurrentAudit = createTestAuditWriter()
+  const concurrentService = createAlertsService({
+    alertRepository: concurrentRepo,
+    alertQueue: concurrentQueue,
+    auditWriter: {
+      async appendAuditEvent(eventInput) {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        return concurrentAudit.appendAuditEvent(eventInput)
+      },
+    },
+  })
+  await concurrentService.createAlert({
+    id: 'ALT-400',
+    policyCode: 'R01',
+    subjectId: 'PO-400',
+    title: 'Teste de concorrência na revisão',
+  })
+
+  const [firstAttempt, secondAttempt] = await Promise.allSettled([
+    concurrentService.reviewAlert({
+      alertId: 'ALT-400',
+      actorId: 'USR-019',
+      justification: 'Primeira revisão simultânea.',
+    }),
+    concurrentService.reviewAlert({
+      alertId: 'ALT-400',
+      actorId: 'USR-020',
+      justification: 'Segunda revisão simultânea.',
+    }),
+  ])
+
+  assert(
+    firstAttempt.status === 'fulfilled' && secondAttempt.status === 'rejected',
+    'Only one concurrent review must succeed',
+  )
+  assert(
+    secondAttempt.status === 'rejected' &&
+      secondAttempt.reason?.code === 'CONFLICT',
+    'Second concurrent review must fail with CONFLICT',
+  )
+  assert(
+    concurrentAudit.events.length === 1,
+    'Concurrent review must generate only 1 audit event',
   )
 }
 
