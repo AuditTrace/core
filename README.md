@@ -28,7 +28,7 @@ As políticas simuladas são inspiradas em controles selecionados da ISO/IEC 270
 
 As regras ficam nas features responsáveis. `core` é reservado a contratos e mecanismos genuinamente compartilhados; não é um motor central de políticas. As estruturas e algoritmos acadêmicos são implementados em JavaScript, sem dependências de framework, e testados com `console.assert`:
 
-- **Lista ligada própria (sem classes):** armazena o histórico de eventos; o escopo e a ordenação (por pedido ou global) ainda precisam de alinhamento. `append` na cauda em $O(1)$ e leitura recursiva em $O(n)$.
+- **Lista ligada própria (sem classes):** armazena o histórico global de eventos em ordem de sequência, conforme o schema da PR #13 integrado em `develop`. `append` usa referência de cauda em $O(1)$ médio; busca por ID usa `Map` em $O(1)$ médio; leitura recursiva com acumuladora materializa o histórico em $O(n)$ de tempo e espaço.
 - **Fila FIFO:** organiza os alertas aguardando revisão ($O(1)$ para enfileirar e desenfileirar).
 - **Map e Set:** indexam pedidos, fornecedores e alertas por ID, além de garantir unicidade e controle de visitados ($O(1)$ médio).
 - **DFS recursiva:** percorre o grafo de dependências de fornecedores para identificar riscos indiretos e evitar ciclos ($O(V + E)$).
@@ -106,7 +106,7 @@ npm run dev:backend
 - Apoio inicial de IA utilizado para ideação, consolidação de escopo e design preliminar, sujeito à revisão, validação técnica e adaptação contínua pela equipe durante a implementação.
 - Uso de IA na reformulação do App Shell para comparar os mockups com o layout, implementar a navegação compartilhada e registrar as aplicações previstas da Trace.
 - Uso de IA na consolidação das cinco variantes da Trace, na integração ao popover, ao componente de estado vazio e à página 404 e na validação em desktop e mobile.
-- Uso de IA na comparação do protótipo de Auditoria com os contratos e na implementação das consultas de eventos e evidências, com verificação local dos filtros, vínculos e estados da interface. A integração com o backend de Auditoria e o schema v2 segue pendente.
+- Uso de IA na implementação das páginas públicas a partir do protótipo aprovado, na integração da seleção demonstrativa à store existente e na verificação visual e de navegação no navegador. A frente de arquitetura, UI/UX e integração é atribuída conforme a [divisão de tarefas](docs/DIVISAO_DE_TAREFAS.md#victória-maciel--arquitetura-uiux-e-integração).
 
 ## Contribuidores
 

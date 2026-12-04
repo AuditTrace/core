@@ -1,0 +1,147 @@
+.public-site {
+  --public-night: #141052;
+  --public-heading: #211e49;
+  --public-pale: #dcdcf6;
+  line-height: 1.55;
+}
+
+.public-site :is(h1, h2, h3) {
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+}
+
+.public-site :focus-visible {
+  outline: 3px solid #097c93;
+  outline-offset: 4px;
+}
+
+.public-site .public-on-dark :focus-visible {
+  outline-color: var(--lime);
+}
+
+.public-site :is(main, section, header, footer)[tabindex='-1']:focus,
+.public-site h1[tabindex='-1']:focus {
+  outline: none;
+}
+
+.public-wrap {
+  width: min(76.5rem, calc(100% - clamp(2.25rem, 8.9vw, 8rem)));
+  margin-inline: auto;
+}
+
+.public-site .public-brand {
+  display: inline-grid;
+  grid-template-columns: 35px auto;
+  gap: 4px 10px;
+  width: fit-content;
+  vertical-align: middle;
+}
+
+.public-brand > img {
+  grid-row: span 2;
+  width: 35px;
+  height: 29px;
+}
+
+.public-brand > span:first-of-type {
+  color: var(--primary);
+  font-size: 1.36rem;
+  line-height: 1.05;
+  letter-spacing: -0.055em;
+}
+
+.public-brand > span:last-of-type {
+  display: block;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  font-size: 0.62rem;
+  font-weight: 550;
+  line-height: 1.15;
+}
+
+.public-on-dark .public-brand > span {
+  color: var(--surface);
+}
+
+.public-on-dark .public-brand > img {
+  content: url('../assets/audittrace-symbol-negative.svg');
+}
+
+.public-kicker {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--primary-hover);
+  font-size: 0.73rem;
+  font-weight: 750;
+  line-height: 1.4;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+.public-kicker::before {
+  width: 20px;
+  height: 2px;
+  flex: none;
+  background: var(--cyan);
+  content: '';
+}
+
+.public-on-dark .public-kicker {
+  color: var(--public-pale);
+}
+
+.public-site .public-button {
+  height: auto;
+  min-height: 48px;
+  padding: 10px 19px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-size: 0.875rem;
+  font-weight: 720;
+  line-height: 1.3;
+  text-align: center;
+  white-space: normal;
+}
+
+.public-site .public-button--compact {
+  min-height: 42px;
+}
+
+.public-site .public-button--outline {
+  border-color: #d9d8ec;
+  background: #ffffffa8;
+  color: var(--primary);
+}
+
+.public-site .public-button--outline:hover {
+  border-color: var(--primary-hover);
+  background: var(--surface);
+}
+
+.public-site .public-button--lime {
+  background: var(--lime);
+  color: var(--public-night);
+}
+
+.public-site .public-button--lime:hover {
+  background: #d0f471;
+}
+
+.public-arcs {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.public-arcs::before,
+.public-arcs::after {
+  position: absolute;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  content: '';
+}
