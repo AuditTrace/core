@@ -4,9 +4,9 @@ function createSupplierRoutes(service) {
   const router = Router()
 
   function handle(handler, successStatus = 200) {
-    return (request, response, next) => {
+    return async (request, response, next) => {
       try {
-        const result = handler(request)
+        const result = await handler(request)
         response.status(successStatus).json({ data: result })
       } catch (error) {
         next(error)
@@ -32,8 +32,8 @@ function createSupplierRoutes(service) {
     '/suppliers/:supplierId',
     handle((request) =>
       service.updateSupplier({
-        supplierId: request.params.supplierId,
         ...(request.body ?? {}),
+        supplierId: request.params.supplierId,
       }),
     ),
   )
@@ -48,8 +48,8 @@ function createSupplierRoutes(service) {
     handle(
       (request) =>
         service.recordSecurityAssessment({
-          supplierId: request.params.supplierId,
           ...(request.body ?? {}),
+          supplierId: request.params.supplierId,
         }),
       201,
     ),
@@ -59,8 +59,8 @@ function createSupplierRoutes(service) {
     handle(
       (request) =>
         service.addDependency({
-          supplierId: request.params.supplierId,
           ...(request.body ?? {}),
+          supplierId: request.params.supplierId,
         }),
       201,
     ),

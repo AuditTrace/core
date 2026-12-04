@@ -1,4 +1,8 @@
 import { useState } from 'react'
+import {
+  buildAssessmentDates,
+  dateInputValue,
+} from '@/features/suppliers/lib/assessment-dates'
 import { X } from 'lucide-react'
 import { Button } from '@/shared/components/ui/button'
 
@@ -26,17 +30,14 @@ const criteria = [
   },
 ]
 
-function dateInputValue(date) {
-  return date.toISOString().slice(0, 10)
-}
-
 function SecurityAssessmentDialog({ supplier, onClose, onSave, pending }) {
+  const [openedAt] = useState(() => new Date())
+  const today = dateInputValue(openedAt)
   const [form, setForm] = useState(() => {
-    const today = new Date()
-    const expiry = new Date(today)
+    const expiry = new Date(openedAt)
     expiry.setFullYear(expiry.getFullYear() + 1)
     return {
-      assessedAt: dateInputValue(today),
+      assessedAt: today,
       expiresAt: dateInputValue(expiry),
       criteria: Object.fromEntries(criteria.map(({ key }) => [key, false])),
     }
@@ -61,10 +62,10 @@ function SecurityAssessmentDialog({ supplier, onClose, onSave, pending }) {
 
   function submit(event) {
     event.preventDefault()
+    const now = new Date()
     onSave({
       ...form,
-      assessedAt: new Date(`${form.assessedAt}T12:00:00.000Z`).toISOString(),
-      expiresAt: new Date(`${form.expiresAt}T12:00:00.000Z`).toISOString(),
+      ...buildAssessmentDates(form.assessedAt, form.expiresAt, now),
     })
   }
 
@@ -104,6 +105,7 @@ function SecurityAssessmentDialog({ supplier, onClose, onSave, pending }) {
                 className="mt-1.5 h-10 w-full rounded-md border bg-background px-3 font-normal"
                 name="assessedAt"
                 onChange={updateDate}
+                max={today}
                 required
                 type="date"
                 value={form.assessedAt}

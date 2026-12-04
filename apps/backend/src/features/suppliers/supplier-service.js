@@ -149,26 +149,29 @@ function findRiskPaths({
   return { riskFindings, cycles }
 }
 
-function createSupplierService(repository, { clock = () => new Date() } = {}) {
+function createSupplierService(
+  repository,
+  { clock = () => new Date(), hasPurchaseForSupplier } = {},
+) {
   function enrichSupplier(supplier) {
     if (!supplier) return null
     const risk = getSupplierRisk(supplier, clock())
     return { ...supplier, ...risk }
   }
 
-  function listSuppliers() {
-    return repository.listSuppliers().map(enrichSupplier)
+  async function listSuppliers() {
+    return (await repository.listSuppliers()).map(enrichSupplier)
   }
 
-  function getSupplier({ supplierId }) {
-    const supplier = repository.getSupplier(supplierId)
+  async function getSupplier({ supplierId }) {
+    const supplier = await repository.getSupplier(supplierId)
     if (!supplier) {
       throw createDomainError('NOT_FOUND', 'Supplier not found.', 404)
     }
     return enrichSupplier(supplier)
   }
 
-  function createSupplier(input) {
+  async function createSupplier(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
       throw createDomainError(
         'VALIDATION_ERROR',
@@ -204,7 +207,7 @@ function createSupplierService(repository, { clock = () => new Date() } = {}) {
     }
 
     const supplier = {
-      id: repository.getNextSupplierId(),
+      id: await repository.getNextSupplierId(),
       name: input.name.trim(),
       category: input.category.trim(),
       country: input.country.trim(),
@@ -214,11 +217,11 @@ function createSupplierService(repository, { clock = () => new Date() } = {}) {
       dependencies: [],
       assessments: [],
     }
-    return enrichSupplier(repository.saveSupplier(supplier))
+    return enrichSupplier(await repository.saveSupplier(supplier))
   }
 
-  function updateSupplier({ supplierId, ...input }) {
-    const supplier = repository.getSupplier(supplierId)
+  async function updateSupplier({ supplierId, ...input }) {
+    const supplier = await repository.getSupplier(supplierId)
     if (!supplier) {
       throw createDomainError('NOT_FOUND', 'Supplier not found.', 404)
     }
@@ -245,17 +248,24 @@ function createSupplierService(repository, { clock = () => new Date() } = {}) {
       supplier.criticality = input.criticality
     }
 
-    return enrichSupplier(repository.saveSupplier(supplier))
+    return enrichSupplier(await repository.saveSupplier(supplier))
   }
 
-  function deleteSupplier({ supplierId }) {
-    const supplier = repository.getSupplier(supplierId)
+  async function deleteSupplier({ supplierId }) {
+    const supplier = await repository.getSupplier(supplierId)
     if (!supplier) {
       throw createDomainError('NOT_FOUND', 'Supplier not found.', 404)
     }
-    const hasDependants = repository
-      .listSuppliers()
-      .some((item) => item.dependencies.includes(supplierId))
+    if (hasPurchaseForSupplier && (await hasPurchaseForSupplier(supplierId))) {
+      throw createDomainError(
+        'CONFLICT',
+        'Supplier is referenced by purchase orders.',
+        409,
+      )
+    }
+    const hasDependants = (await repository.listSuppliers()).some((item) =>
+      item.dependencies.includes(supplierId),
+    )
     if (hasDependants) {
       throw createDomainError(
         'CONFLICT',
@@ -263,18 +273,18 @@ function createSupplierService(repository, { clock = () => new Date() } = {}) {
         409,
       )
     }
-    repository.deleteSupplier(supplierId)
+    await repository.deleteSupplier(supplierId)
     return { supplierId }
   }
 
-  function recordSecurityAssessment({
+  async function recordSecurityAssessment({
     supplierId,
     assessorId = '',
     assessedAt,
     expiresAt,
     criteria,
   }) {
-    const supplier = repository.getSupplier(supplierId)
+    const supplier = await repository.getSupplier(supplierId)
     if (!supplier) {
       throw createDomainError('NOT_FOUND', 'Supplier not found.', 404)
     }
@@ -324,11 +334,11 @@ function createSupplierService(repository, { clock = () => new Date() } = {}) {
 
     supplier.assessments.push(assessment)
     supplier.reviewStatus = 'Reviewed'
-    repository.saveSupplier(supplier)
+    await repository.saveSupplier(supplier)
     return enrichSupplier(supplier)
   }
 
-  function addDependency({
+  async function addDependency({
     supplierId,
     relatedSupplierId,
     relationType = 'depends_on',
@@ -343,8 +353,8 @@ function createSupplierService(repository, { clock = () => new Date() } = {}) {
         'A related supplier and relationship type are required.',
       )
     }
-    const supplier = repository.getSupplier(supplierId)
-    const relatedSupplier = repository.getSupplier(relatedSupplierId)
+    const supplier = await repository.getSupplier(supplierId)
+    const relatedSupplier = await repository.getSupplier(relatedSupplierId)
     if (!supplier || !relatedSupplier) {
       throw createDomainError('NOT_FOUND', 'Supplier not found.', 404)
     }
@@ -364,12 +374,12 @@ function createSupplierService(repository, { clock = () => new Date() } = {}) {
     supplier.dependencies.push(relatedSupplierId)
     supplier.relationTypes ??= {}
     supplier.relationTypes[relatedSupplierId] = relationType.trim()
-    repository.saveSupplier(supplier)
+    await repository.saveSupplier(supplier)
     return enrichSupplier(supplier)
   }
 
-  function removeDependency({ supplierId, relatedSupplierId }) {
-    const supplier = repository.getSupplier(supplierId)
+  async function removeDependency({ supplierId, relatedSupplierId }) {
+    const supplier = await repository.getSupplier(supplierId)
     if (!supplier) {
       throw createDomainError('NOT_FOUND', 'Supplier not found.', 404)
     }
@@ -384,12 +394,12 @@ function createSupplierService(repository, { clock = () => new Date() } = {}) {
       (id) => id !== relatedSupplierId,
     )
     if (supplier.relationTypes) delete supplier.relationTypes[relatedSupplierId]
-    repository.saveSupplier(supplier)
+    await repository.saveSupplier(supplier)
     return enrichSupplier(supplier)
   }
 
-  function analyzeSupplierDependencies({ supplierId }) {
-    const suppliers = listSuppliers()
+  async function analyzeSupplierDependencies({ supplierId }) {
+    const suppliers = await listSuppliers()
     if (!suppliers.some((supplier) => supplier.id === supplierId)) {
       throw createDomainError('NOT_FOUND', 'Supplier not found.', 404)
     }
@@ -426,8 +436,8 @@ function createSupplierService(repository, { clock = () => new Date() } = {}) {
     }
   }
 
-  function runSupplierRiskChecks({ supplierId }) {
-    const supplier = getSupplier({ supplierId })
+  async function runSupplierRiskChecks({ supplierId }) {
+    const supplier = await getSupplier({ supplierId })
     const findings = []
     const { assessmentStatus } = supplier
     if (supplier.criticality === 'critical' && assessmentStatus !== 'current') {
@@ -440,7 +450,7 @@ function createSupplierService(repository, { clock = () => new Date() } = {}) {
       })
     }
 
-    const analysis = analyzeSupplierDependencies({ supplierId })
+    const analysis = await analyzeSupplierDependencies({ supplierId })
     for (const risk of analysis.riskFindings) {
       findings.push({
         policyCode: 'R04',

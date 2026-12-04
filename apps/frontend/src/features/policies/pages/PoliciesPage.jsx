@@ -97,7 +97,7 @@ function PoliciesPage() {
           Governança, riscos e conformidade
         </div>
         <h1 className="text-3xl font-semibold tracking-tight">
-          Policies &amp; Standards
+          Políticas e padrões
         </h1>
         <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
           Catálogo consultivo de políticas internas e controles de referência da

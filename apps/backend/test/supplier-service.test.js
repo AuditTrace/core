@@ -45,7 +45,61 @@ test('detects reachable dependency cycles without looping', () => {
   assert.deepEqual(result.cycles, [['A', 'B', 'C', 'A']])
 })
 
-test('returns R03 for critical suppliers without a current assessment', () => {
+test('DFS acadêmica: isolado, autoaresta, convergência e cadeia sem risco', () => {
+  const suppliers = ['A', 'B', 'C', 'D'].map((id) => ({
+    id,
+    riskLevel: 'high',
+  }))
+  const isolated = findRiskPaths({
+    rootSupplierId: 'A',
+    suppliers,
+    dependencies: {},
+    riskySupplierIds: new Set(),
+  })
+  const selfEdge = findRiskPaths({
+    rootSupplierId: 'A',
+    suppliers,
+    dependencies: { A: ['A'] },
+    riskySupplierIds: new Set(),
+  })
+  const convergence = findRiskPaths({
+    rootSupplierId: 'A',
+    suppliers,
+    dependencies: { A: ['B', 'C'], B: ['D'], C: ['D'] },
+    riskySupplierIds: new Set(['D']),
+  })
+  console.assert(
+    isolated.riskFindings.length === 0 && isolated.cycles.length === 0,
+  )
+  console.assert(selfEdge.cycles.length === 1)
+  console.assert(convergence.riskFindings.length === 1)
+  assert.deepEqual(isolated, { riskFindings: [], cycles: [] })
+  assert.deepEqual(selfEdge.cycles, [['A', 'A']])
+  assert.deepEqual(convergence.riskFindings[0].path, ['A', 'B', 'D'])
+})
+
+test('identificador de memória ignora IDs fora do padrão sem gerar NaN', () => {
+  const repository = createSupplierRepository([
+    { id: 'CUSTOM-ID' },
+    { id: 'SUP-009' },
+    { id: 'SUP-xyz' },
+  ])
+  assert.equal(repository.getNextSupplierId(), 'SUP-010')
+})
+
+test('recusa exclusão de fornecedor referenciado por compras', async () => {
+  const repository = createSupplierRepository()
+  const service = createSupplierService(repository, {
+    hasPurchaseForSupplier: async (id) => id === 'SUP-001',
+  })
+  await assert.rejects(service.deleteSupplier({ supplierId: 'SUP-001' }), {
+    code: 'CONFLICT',
+    status: 409,
+  })
+  assert.ok(repository.getSupplier('SUP-001'))
+})
+
+test('returns R03 for critical suppliers without a current assessment', async () => {
   const service = createService([
     {
       id: 'SUP-001',
@@ -58,14 +112,11 @@ test('returns R03 for critical suppliers without a current assessment', () => {
     },
   ])
 
-  assert.equal(
-    service.runSupplierRiskChecks({ supplierId: 'SUP-001' }).findings[0]
-      .policyCode,
-    'R03',
-  )
+  const result = await service.runSupplierRiskChecks({ supplierId: 'SUP-001' })
+  assert.equal(result.findings[0].policyCode, 'R03')
 })
 
-test('records an assessment score and classifies risk from five criteria', () => {
+test('records an assessment score and classifies risk from five criteria', async () => {
   const service = createService([
     {
       id: 'SUP-001',
@@ -77,7 +128,7 @@ test('records an assessment score and classifies risk from five criteria', () =>
       assessments: [],
     },
   ])
-  const supplier = service.recordSecurityAssessment({
+  const supplier = await service.recordSecurityAssessment({
     supplierId: 'SUP-001',
     assessedAt: '2026-12-01T12:00:00.000Z',
     expiresAt: '2027-12-01T12:00:00.000Z',
@@ -94,7 +145,7 @@ test('records an assessment score and classifies risk from five criteria', () =>
   assert.equal(supplier.assessment.score, 40)
 })
 
-test('rejects invalid assessment input and self-dependency', () => {
+test('rejects invalid assessment input and self-dependency', async () => {
   const service = createService([
     {
       id: 'SUP-001',
@@ -107,7 +158,7 @@ test('rejects invalid assessment input and self-dependency', () => {
     },
   ])
 
-  assert.throws(
+  await assert.rejects(
     () =>
       service.recordSecurityAssessment({
         supplierId: 'SUP-001',
@@ -117,7 +168,7 @@ test('rejects invalid assessment input and self-dependency', () => {
       }),
     { code: 'VALIDATION_ERROR' },
   )
-  assert.throws(
+  await assert.rejects(
     () =>
       service.recordSecurityAssessment({
         supplierId: 'SUP-001',
@@ -133,7 +184,7 @@ test('rejects invalid assessment input and self-dependency', () => {
       }),
     { code: 'VALIDATION_ERROR' },
   )
-  assert.throws(
+  await assert.rejects(
     () =>
       service.addDependency({
         supplierId: 'SUP-001',

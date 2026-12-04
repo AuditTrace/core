@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Building2,
@@ -96,9 +96,14 @@ function SuppliersPage() {
     : 'list'
   const searchFromUrl = searchParams.get('busca') ?? ''
   const search = searchFromUrl
+  const [criticalityFilter, setCriticalityFilter] = useState('')
+  const [riskFilter, setRiskFilter] = useState('')
+  const [assessmentFilter, setAssessmentFilter] = useState('')
+  const [sortBy, setSortBy] = useState('name')
   const [suppliers, setSuppliers] = useState([])
   const [isLoading, setIsLoading] = useState(true)
   const [pendingAction, setPendingAction] = useState('')
+  const actionInFlightRef = useRef(false)
   const [errorMessage, setErrorMessage] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
   const [supplierForm, setSupplierForm] = useState(null)
@@ -115,7 +120,12 @@ function SuppliersPage() {
       const results = await supplierApi.list()
       setSuppliers(results)
       setErrorMessage('')
-      setDependencyRootId((current) => current || results[0]?.id || '')
+      setDependencyRootId((current) =>
+        results.some((supplier) => supplier.id === current)
+          ? current
+          : (results[0]?.id ?? ''),
+      )
+      if (!results.length) setIsAnalysisLoading(false)
     } catch (error) {
       setErrorMessage(error.message)
     } finally {
@@ -131,7 +141,12 @@ function SuppliersPage() {
         if (!active) return
         setSuppliers(results)
         setErrorMessage('')
-        setDependencyRootId((current) => current || results[0]?.id || '')
+        setDependencyRootId((current) =>
+          results.some((supplier) => supplier.id === current)
+            ? current
+            : (results[0]?.id ?? ''),
+        )
+        if (!results.length) setIsAnalysisLoading(false)
       })
       .catch((error) => {
         if (active) setErrorMessage(error.message)
@@ -165,13 +180,30 @@ function SuppliersPage() {
 
   const filteredSuppliers = useMemo(() => {
     const query = search.trim().toLocaleLowerCase('pt-BR')
-    return suppliers.filter((supplier) =>
-      [supplier.name, supplier.id, supplier.category, supplier.country]
-        .join(' ')
-        .toLocaleLowerCase('pt-BR')
-        .includes(query),
-    )
-  }, [search, suppliers])
+    return suppliers
+      .filter(
+        (supplier) =>
+          [supplier.name, supplier.id, supplier.category, supplier.country]
+            .join(' ')
+            .toLocaleLowerCase('pt-BR')
+            .includes(query) &&
+          (!criticalityFilter || supplier.criticality === criticalityFilter) &&
+          (!riskFilter || supplier.riskLevel === riskFilter) &&
+          (!assessmentFilter || supplier.assessmentStatus === assessmentFilter),
+      )
+      .sort((left, right) =>
+        sortBy === 'risk'
+          ? left.riskLevel.localeCompare(right.riskLevel, 'pt-BR')
+          : left.name.localeCompare(right.name, 'pt-BR'),
+      )
+  }, [
+    assessmentFilter,
+    criticalityFilter,
+    riskFilter,
+    search,
+    sortBy,
+    suppliers,
+  ])
 
   const supplierById = useMemo(
     () => new Map(suppliers.map((supplier) => [supplier.id, supplier])),
@@ -191,8 +223,10 @@ function SuppliersPage() {
     ['high', 'medium', 'unassessed'].includes(supplier.riskLevel),
   ).length
 
-  async function performAction(action, success) {
-    setPendingAction(action)
+  async function performAction(actionName, action, success) {
+    if (actionInFlightRef.current) return
+    actionInFlightRef.current = true
+    setPendingAction(actionName)
     setErrorMessage('')
     setSuccessMessage('')
     try {
@@ -202,6 +236,7 @@ function SuppliersPage() {
     } catch (error) {
       setErrorMessage(error.message)
     } finally {
+      actionInFlightRef.current = false
       setPendingAction('')
     }
   }
@@ -209,6 +244,7 @@ function SuppliersPage() {
   async function saveSupplier(input) {
     const isEditing = typeof supplierForm === 'object'
     await performAction(
+      isEditing ? 'update-supplier' : 'create-supplier',
       async () => {
         if (isEditing) {
           await supplierApi.update(supplierForm.id, input)
@@ -222,10 +258,14 @@ function SuppliersPage() {
   }
 
   async function saveAssessment(input) {
-    await performAction(async () => {
-      await supplierApi.recordAssessment(assessmentSupplier.id, input)
-      setAssessmentSupplier(null)
-    }, 'Avaliação de segurança registrada.')
+    await performAction(
+      'record-assessment',
+      async () => {
+        await supplierApi.recordAssessment(assessmentSupplier.id, input)
+        setAssessmentSupplier(null)
+      },
+      'Avaliação de segurança registrada.',
+    )
   }
 
   async function deleteSupplier(supplier) {
@@ -237,6 +277,7 @@ function SuppliersPage() {
       return
     }
     await performAction(
+      'delete-supplier',
       () => supplierApi.delete(supplier.id),
       'Fornecedor excluído.',
     )
@@ -245,21 +286,31 @@ function SuppliersPage() {
   async function addDependency(event) {
     event.preventDefault()
     if (!dependencyRootId || !dependencyTargetId) return
-    await performAction(async () => {
-      await supplierApi.addDependency(dependencyRootId, dependencyTargetId)
-      setDependencyTargetId('')
-      setDependencyAnalysis(null)
-    }, 'Dependência adicionada.')
+    await performAction(
+      'add-dependency',
+      async () => {
+        await supplierApi.addDependency(dependencyRootId, dependencyTargetId)
+        setDependencyTargetId('')
+        setDependencyAnalysis(null)
+      },
+      'Dependência adicionada.',
+    )
   }
 
   async function removeDependency(relatedSupplierId) {
-    await performAction(async () => {
-      await supplierApi.removeDependency(dependencyRootId, relatedSupplierId)
-      setDependencyAnalysis(null)
-    }, 'Dependência removida.')
+    await performAction(
+      'remove-dependency',
+      async () => {
+        await supplierApi.removeDependency(dependencyRootId, relatedSupplierId)
+        setDependencyAnalysis(null)
+      },
+      'Dependência removida.',
+    )
   }
 
   async function runRiskChecks() {
+    if (actionInFlightRef.current) return
+    actionInFlightRef.current = true
     setPendingAction('risk-checks')
     setErrorMessage('')
     setSuccessMessage('')
@@ -270,12 +321,15 @@ function SuppliersPage() {
     } catch (error) {
       setErrorMessage(error.message)
     } finally {
+      actionInFlightRef.current = false
       setPendingAction('')
     }
   }
 
   function changeTab(tab) {
-    if (tab === 'dependencies') setIsAnalysisLoading(true)
+    if (tab === 'dependencies') {
+      setIsAnalysisLoading(Boolean(dependencyRootId))
+    }
     const next = new URLSearchParams(searchParams)
     next.set('aba', tab)
     setSearchParams(next)
@@ -406,7 +460,80 @@ function SuppliersPage() {
         <>
           {activeTab === 'list' && (
             <section aria-label="Lista de fornecedores" className="space-y-4">
-              <div className="flex justify-end">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  aria-label="Buscar fornecedor"
+                  className="h-9 min-w-44 flex-1 rounded-md border bg-background px-3 text-sm"
+                  onChange={(event) => {
+                    const next = new URLSearchParams(searchParams)
+                    if (event.target.value)
+                      next.set('busca', event.target.value)
+                    else next.delete('busca')
+                    setSearchParams(next)
+                  }}
+                  placeholder="Nome, categoria ou ID"
+                  type="search"
+                  value={search}
+                />
+                <select
+                  aria-label="Filtrar criticidade"
+                  className="h-9 rounded-md border bg-background px-2 text-sm"
+                  onChange={(event) => setCriticalityFilter(event.target.value)}
+                  value={criticalityFilter}
+                >
+                  <option value="">Todas as criticidades</option>
+                  <option value="critical">Crítica</option>
+                  <option value="high">Alta</option>
+                  <option value="medium">Média</option>
+                  <option value="low">Baixa</option>
+                </select>
+                <select
+                  aria-label="Filtrar risco"
+                  className="h-9 rounded-md border bg-background px-2 text-sm"
+                  onChange={(event) => setRiskFilter(event.target.value)}
+                  value={riskFilter}
+                >
+                  <option value="">Todos os riscos</option>
+                  <option value="low">Baixo</option>
+                  <option value="medium">Médio</option>
+                  <option value="high">Alto</option>
+                  <option value="unassessed">Sem avaliação</option>
+                </select>
+                <select
+                  aria-label="Filtrar avaliação"
+                  className="h-9 rounded-md border bg-background px-2 text-sm"
+                  onChange={(event) => setAssessmentFilter(event.target.value)}
+                  value={assessmentFilter}
+                >
+                  <option value="">Todas as avaliações</option>
+                  <option value="current">Vigente</option>
+                  <option value="expired">Vencida</option>
+                  <option value="missing">Ausente</option>
+                </select>
+                <select
+                  aria-label="Ordenar fornecedores"
+                  className="h-9 rounded-md border bg-background px-2 text-sm"
+                  onChange={(event) => setSortBy(event.target.value)}
+                  value={sortBy}
+                >
+                  <option value="name">Nome</option>
+                  <option value="risk">Risco</option>
+                </select>
+                <Button
+                  onClick={() => {
+                    const next = new URLSearchParams(searchParams)
+                    next.delete('busca')
+                    setSearchParams(next)
+                    setCriticalityFilter('')
+                    setRiskFilter('')
+                    setAssessmentFilter('')
+                    setSortBy('name')
+                  }}
+                  type="button"
+                  variant="outline"
+                >
+                  Limpar
+                </Button>
                 <Button
                   disabled={isLoading}
                   onClick={loadSuppliers}

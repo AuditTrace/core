@@ -121,11 +121,12 @@ function createSupplierRepository(initialSuppliers = seedSuppliers) {
   }
 
   function getNextSupplierId() {
-    const nextNumber =
-      Math.max(
-        0,
-        ...[...suppliers.keys()].map((id) => Number(id.replace(/^SUP-/, ''))),
-      ) + 1
+    const numericIds = [...suppliers.keys()]
+      .map((id) => /^SUP-(\d+)$/.exec(id))
+      .filter(Boolean)
+      .map((match) => Number(match[1]))
+      .filter(Number.isSafeInteger)
+    const nextNumber = Math.max(0, ...numericIds) + 1
     return `SUP-${String(nextNumber).padStart(3, '0')}`
   }
 
