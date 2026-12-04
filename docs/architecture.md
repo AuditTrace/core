@@ -41,13 +41,16 @@ Manter organização por feature. A estrutura indica responsabilidades, não arq
 apps/frontend/src/
 ├── app/                   # configuração da aplicação e rotas
 ├── features/              # dashboard, purchases, suppliers, alerts, audit, policies
-├── shared/                # componentes realmente reutilizados
+├── shared/
+│   ├── api/                # cliente HTTP comum
+│   └── ...                 # componentes e estado realmente compartilhados
 ├── lib/                   # utilitários compartilhados
 └── styles/
 
 apps/backend/src/
 ├── app.js                 # Express, middlewares e montagem de rotas
 ├── server.js              # inicialização HTTP
+├── config/supabase.js     # cliente Supabase server-only
 ├── routes/                # montagem das rotas de features
 ├── features/
 │   ├── purchases/
@@ -56,8 +59,7 @@ apps/backend/src/
 │   ├── audit/
 │   ├── policies/
 │   └── dashboard/
-├── shared/http/           # convenções HTTP reutilizadas quando necessárias
-└── infra/supabase/        # cliente/configuração e adaptadores de persistência
+└── shared/http/           # envelopes e tratamento HTTP compartilhados
 ```
 
 | Camada           | Responsabilidade                                                                                   | Limite                                                |
@@ -71,6 +73,12 @@ apps/backend/src/
 
 Um fluxo simples pode usar menos camadas. Não criar cinco arquivos por feature por convenção.
 
+### App Shell do frontend
+
+`app/layouts/SharedLayout` reúne o header global, a navegação lateral e a área de conteúdo com breadcrumbs e `Outlet`. Desktop e `Sheet` mobile renderizam os mesmos grupos e links de `navigation.js`. A preferência de largura no desktop usa a chave existente no `localStorage`. A abertura do `Sheet` é estado local e independe dessa preferência.
+
+O menu de identidade continua usando a store de atores simulados, e o popover de notificações lê os resumos demonstrativos existentes. O layout mantém esses controles no header e as páginas sob suas rotas atuais. `shared/components/TraceMascot` centraliza as cinco variantes SVG e é usado no popover e na página 404. Cada tela fornece o texto, a navegação e o contexto de acessibilidade. A biblioteca e os usos estão na [especificação de interface](./ui-specification.md#trace).
+
 ### Contratos internos e dependências
 
 - Controllers recebem e devolvem contratos HTTP documentados em [api-contracts.md](./api-contracts.md).
@@ -79,6 +87,10 @@ Um fluxo simples pode usar menos camadas. Não criar cinco arquivos por feature 
 - Services podem coordenar operações públicas de outra feature; features não importam internals umas das outras. Compras/fornecedores podem solicitar persistência de alertas e auditoria; alertas e auditoria não dependem de compras/fornecedores.
 - Não introduzir event bus. Coordenação explícita no service do caso de uso é suficiente para o MVP.
 - O cliente Supabase e qualquer segredo de serviço ficam no backend. O frontend fala com Express pelo proxy/API.
+- `getSupabaseClient()` cria e reutiliza uma instância server-side sob demanda. A ausência de configuração não impede o servidor de iniciar; uma operação que solicitar o cliente recebe indisponibilidade explícita. Nenhum repository ou consulta de tabela é definido por essa infraestrutura.
+- `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` são carregados pelo Node a partir do `.env` local do backend quando existente. A chave de service role nunca usa prefixo `VITE_` e não pode ser devolvida em respostas ou logs.
+- O cliente HTTP frontend usa `fetch`, `/api` por padrão e pode receber uma URL pública alternativa por `VITE_API_BASE_URL`. Ele normaliza `{ data }` e `{ error }`; essa variável não deve conter credenciais.
+- Respostas Express seguem `{ data }` e erros `{ error: { code, message, details? } }`. Erros inesperados são apresentados como `INTERNAL_ERROR`, sem detalhes internos. Rotas inexistentes e JSON inválido usam o mesmo envelope.
 
 ## Regras de negócio
 

@@ -95,6 +95,8 @@ Se ambiente ou dependência impedir uma validação, informe a limitação sem i
 - Antes de qualquer merge, exija ao menos uma revisão independente. Isso é convenção obrigatória da equipe: o plano atual do GitHub não aplica rulesets ao repositório privado.
 - Não adotaremos o Git Flow completo com branches de release ou hotfix neste momento. Nunca inclua credenciais, builds ou dependências instaladas.
 
+Para uma pré-revisão técnica antes da PR ou para conferir correções, use as instruções em [reviewer/README.md](reviewer/README.md). O agente auxilia a revisão; a documentação técnica vigente e a revisão independente por uma pessoa continuam sendo as referências e etapas oficiais.
+
 ## 12. Mudanças compartilhadas
 
 Qualquer mudança em contrato interno/HTTP, modelo de dados, convenção de erros, segurança, transações ou dependência entre features exige alinhamento com os módulos afetados e atualização dos documentos correspondentes antes da integração.

@@ -1,43 +1,87 @@
-import { NavLink, Outlet } from 'react-router'
-import { cn } from '@/lib/utils'
+import { useEffect, useState } from 'react'
+import { Outlet } from 'react-router'
+import { AppHeader } from '@/app/layouts/components/AppHeader'
+import { AppSidebar } from '@/app/layouts/components/AppSidebar'
+import { Breadcrumbs } from '@/app/layouts/components/Breadcrumbs'
+import { Sheet, SheetContent, SheetTitle } from '@/shared/components/ui/sheet'
 
-const moduleLinks = [
-  { to: '/dashboard', label: 'Dashboard' },
-  { to: '/compras', label: 'Compras' },
-  { to: '/fornecedores', label: 'Fornecedores' },
-  { to: '/alertas', label: 'Alertas' },
-  { to: '/auditoria', label: 'Auditoria' },
-  { to: '/politicas-e-padroes', label: 'Políticas e Padrões' },
-]
+const SIDEBAR_STORAGE_KEY = 'audittrace-sidebar-collapsed'
+
+function getInitialSidebarCollapsed() {
+  try {
+    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
 
 function SharedLayout() {
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
+    getInitialSidebarCollapsed,
+  )
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false)
+
+  useEffect(() => {
+    // Match Tailwind's lg breakpoint so a resized Sheet cannot cover the desktop.
+    const desktop = window.matchMedia('(min-width: 64rem)')
+
+    function closeSheetOnDesktop(event) {
+      if (event.matches) setIsMobileSidebarOpen(false)
+    }
+
+    desktop.addEventListener('change', closeSheetOnDesktop)
+    return () => desktop.removeEventListener('change', closeSheetOnDesktop)
+  }, [])
+
+  function toggleSidebar() {
+    const nextValue = !isSidebarCollapsed
+    setIsSidebarCollapsed(nextValue)
+
+    try {
+      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(nextValue))
+    } catch {
+      // Keep the preference for the current session if storage is unavailable.
+    }
+  }
+
   return (
-    <div className="min-h-svh bg-background text-foreground">
-      <nav aria-label="Navegação dos módulos" className="border-b bg-card">
-        <div className="mx-auto flex max-w-6xl flex-wrap gap-1 px-4 py-3 sm:px-6">
-          {moduleLinks.map(({ to, label }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end
-              className={({ isActive }) =>
-                cn(
-                  'rounded-md px-3 py-2 text-sm transition-colors',
-                  isActive
-                    ? 'bg-accent font-medium text-accent-foreground'
-                    : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-                )
-              }
-            >
-              {label}
-            </NavLink>
-          ))}
+    <Sheet open={isMobileSidebarOpen} onOpenChange={setIsMobileSidebarOpen}>
+      <div className="flex min-h-svh flex-col bg-canvas text-foreground [--app-header-height:4rem]">
+        <a
+          href="#conteudo-principal"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-40 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
+        >
+          Ir para o conteúdo
+        </a>
+        <AppHeader
+          isSidebarCollapsed={isSidebarCollapsed}
+          onToggleSidebar={toggleSidebar}
+        />
+
+        <div className="flex flex-1">
+          <AppSidebar collapsed={isSidebarCollapsed} />
+
+          <main
+            id="conteudo-principal"
+            tabIndex={-1}
+            className="mx-auto w-full max-w-[1600px] min-w-0 flex-1 scroll-mt-(--app-header-height) px-4 py-4 sm:px-6 lg:px-8 lg:py-5"
+          >
+            <Breadcrumbs className="mb-5" />
+            <Outlet />
+          </main>
         </div>
-      </nav>
-      <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
-        <Outlet />
-      </main>
-    </div>
+      </div>
+
+      <SheetContent
+        side="left"
+        showCloseButton={false}
+        aria-describedby={undefined}
+        className="h-dvh gap-0 overflow-hidden p-0"
+      >
+        <SheetTitle className="sr-only">Navegação principal</SheetTitle>
+        <AppSidebar mobile onNavigate={() => setIsMobileSidebarOpen(false)} />
+      </SheetContent>
+    </Sheet>
   )
 }
 
