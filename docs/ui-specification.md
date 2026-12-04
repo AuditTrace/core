@@ -1,11 +1,11 @@
 # Especificação de interface — AuditTrace
 
-**Status:** orientação funcional e de interação para futura implementação. Não define o Design System visual definitivo e não altera contratos, estados ou regras. Os contratos de referência são [api-contracts.md](./api-contracts.md), [module-contracts.md](./module-contracts.md) e [data-model.md](./data-model.md). As telas operacionais atuais são placeholders.
+**Status** · O App Shell segue o mockup aprovado. A especificação dos módulos orienta a implementação futura e os contratos de referência estão em [api-contracts.md](./api-contracts.md), [module-contracts.md](./module-contracts.md) e [data-model.md](./data-model.md). As telas operacionais atuais são placeholders.
 
 ## Princípios de interface
 
 - Textos, navegação, datas e feedback em português brasileiro.
-- Tema claro inicialmente; esta especificação não escolhe paleta, tipografia, escala visual ou tokens finais.
+- Tema claro com os tokens de identidade do AuditTrace. O App Shell usa a paleta índigo, ciano e verde-lima do guia de marca.
 - Desktop-first e adaptável ao mobile, preservando acesso às funções principais em telas estreitas.
 - Linguagem adequada a um projeto acadêmico de apoio à decisão. Não apresentar o produto como ERP, certificação oficial, autenticação ou autorização real.
 - A interface consome a API Express; não se conecta diretamente ao Supabase.
@@ -20,12 +20,29 @@
 
 ### App Shell operacional
 
-- **Sidebar:** navegação agrupada em Principal, Gestão de Compras e Governança e Riscos, conforme [information-architecture.md](./information-architecture.md).
-- **Header:** nome/identidade do produto, contexto da área e menu para trocar o usuário simulado.
-- **Breadcrumbs:** mostram a localização e, nas páginas de detalhe, a hierarquia da entidade quando houver nomes disponíveis.
-- **Conteúdo:** título da página, abas internas, filtros da consulta, ações disponíveis por contrato e conteúdo correspondente.
+- O header branco ocupa a largura da aplicação. À esquerda ficam o controle de navegação e a assinatura do AuditTrace, com o subtítulo “Procurement Risk & Compliance” a partir de `md`. À direita ficam notificações e o menu de identidade simulada.
+- A sidebar usa gradiente índigo, um anel verde-lima à esquerda e um disco translúcido ciano à direita. Os arcos se sobrepõem no rodapé, com geometria adaptada ao modo recolhido. A composição segue o mockup aprovado sem o ponto verde isolado.
+- Mercado Eletrônico identifica a organização do cenário acadêmico sob o rótulo “Ambiente de demonstração”. O bloco usa as iniciais ME como placeholder textual até obter um arquivo oficial verificável para esse uso. O cenário é fictício e independente da empresa.
+- A navegação mantém os grupos definidos na [arquitetura de informação](./information-architecture.md). O item ativo tem fundo translúcido e ícone verde-lima. No modo recolhido, os ícones e as iniciais ficam centralizados e os links têm tooltips.
+- Os breadcrumbs ficam no início do conteúdo e indicam a página atual. Páginas de detalhe poderão refletir a hierarquia da entidade quando houver nomes disponíveis.
 
-Em mobile, a sidebar deve recolher para um padrão navegável por teclado e tecnologia assistiva; o menu de identidade permanece alcançável sem ocupar a área principal. Os rótulos e destinos são os mesmos do desktop.
+Em telas abaixo de `lg`, o controle do header abre a navegação expandida em um `Sheet`, com os mesmos rótulos e destinos do desktop. A área de links tem rolagem própria. Em telas de até `42rem` de altura, os arcos ficam mais discretos para preservar a legibilidade dos links durante a rolagem. Os controles exibem foco por teclado e as transições respeitam a preferência por movimento reduzido.
+
+### Trace
+
+A biblioteca v1 reúne cinco SVGs em `apps/frontend/src/assets/trace/`. A versão confusa usa a composição personalizada para o erro 404. A versão comemorando usa a composição personalizada com dois grupos de brilhos.
+
+| Variante de `TraceMascot` | SVG                          | Uso nesta etapa                                                                             |
+| ------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------- |
+| `neutral`                 | `neutra.svg`                 | Disponível na biblioteca de variantes.                                                      |
+| `wave`                    | `acenando-olhos-abertos.svg` | Disponível para uso futuro.                                                                 |
+| `happyWave`               | `acenando-feliz.svg`         | Mini-banner de boas-vindas no popover, com contagem dinâmica, e ilustração do estado vazio. |
+| `confused`                | `confusa-404.svg`            | Página 404, ao lado da mensagem e do link de retorno à visão geral.                         |
+| `celebrating`             | `comemorando.svg`            | Disponível para uso futuro.                                                                 |
+
+`TraceMascot` centraliza os arquivos e aceita `variant`, `size` (número em pixels ou valor CSS), `className` e `alt`. Use `alt=""` para ilustrações que acompanham texto descritivo, como a 404 e o popover. Forneça um texto alternativo contextual quando a imagem tiver significado próprio. `EmptyState` permite escolher a mascote via `mascotVariant` e aceita `mascotAlt`. Sem uma variante, ele exibe o ícone original.
+
+O Dashboard nesta branch é um placeholder. O uso de uma saudação fica para quando a visão geral estiver implementada. As poses com lupa, notebook, checklist, caderno e caneta e sinal de atenção ficam no arquivo experimental. Asas flexionadas e os refinamentos da lupa e da prancheta ficam para uma etapa futura. O Studio, a prancha, os JSONs e os rasters permanecem em `references/`, fora da aplicação e do Git.
 
 ## Estado de navegação na URL
 
@@ -131,7 +148,7 @@ Para cada consulta ou ação, prever estados de carregamento, vazio, erro e suce
 
 ## Identidade demonstrativa e papéis
 
-O header exibe o ator simulado selecionado e oferece a troca para outro usuário retornado pelo backend. A UI pode usar o papel demonstrativo para sugerir atalhos contextuais, conforme a decisão de produto, mas não deve ocultar ações como controle de autorização nem alegar que um ator está autenticado.
+O header exibe e permite trocar o ator simulado da lista local. A consulta de atores ao backend é planejada. A UI pode usar o papel demonstrativo para sugerir atalhos contextuais, conforme a decisão de produto, mas não deve ocultar ações como controle de autorização nem alegar que um ator está autenticado.
 
 A representação técnica de `role` versus `roles`, o conjunto de papéis, os nomes exibidos e a persistência da escolha precisam de alinhamento. Qualquer ação continua submetida ao backend e às regras de domínio; a seleção de usuário não substitui validação de R01/R02.
 

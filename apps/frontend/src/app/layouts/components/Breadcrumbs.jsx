@@ -1,13 +1,16 @@
 import { ChevronRight } from 'lucide-react'
 import { useLocation } from 'react-router'
 import { getRouteInfo } from '@/app/layouts/navigation'
+import { cn } from '@/lib/utils'
 
-function Breadcrumbs() {
+function Breadcrumbs({ className }) {
   const { pathname } = useLocation()
-  const { groupLabel, label } = getRouteInfo(pathname)
+  const { groupLabel, label, to } = getRouteInfo(pathname)
+
+  if (!to) return null
 
   return (
-    <nav aria-label="Trilha de navegação" className="min-w-0">
+    <nav aria-label="Trilha de navegação" className={cn('min-w-0', className)}>
       <ol className="flex min-w-0 items-center gap-2 text-sm">
         {groupLabel && (
           <li className="hidden shrink-0 text-text-secondary sm:block">
@@ -15,7 +18,10 @@ function Breadcrumbs() {
           </li>
         )}
         {groupLabel && (
-          <li aria-hidden="true" className="hidden text-border sm:block">
+          <li
+            aria-hidden="true"
+            className="hidden text-text-secondary/60 sm:block"
+          >
             <ChevronRight className="size-4" />
           </li>
         )}

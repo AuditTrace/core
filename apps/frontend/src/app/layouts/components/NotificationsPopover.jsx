@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { demoAlertSummaries } from '@/app/layouts/data/demoAlertSummaries'
 import { EmptyState } from '@/shared/components/EmptyState'
 import { RiskBadge } from '@/shared/components/RiskBadge'
+import { TraceMascot } from '@/shared/components/TraceMascot'
 import { Button } from '@/shared/components/ui/button'
 import {
   Popover,
@@ -13,6 +14,7 @@ import {
 
 function NotificationsPopover() {
   const [isOpen, setIsOpen] = useState(false)
+  const alertCount = demoAlertSummaries.length
 
   return (
     <Popover open={isOpen} onOpenChange={setIsOpen}>
@@ -29,11 +31,12 @@ function NotificationsPopover() {
       </PopoverTrigger>
       <PopoverContent
         align="end"
+        collisionPadding={12}
         sideOffset={10}
         aria-labelledby="notifications-title"
-        className="w-[min(24rem,calc(100vw-2rem))] origin-[var(--radix-popover-content-transform-origin)] overflow-hidden p-0 transition-[opacity,transform] duration-150 data-[state=closed]:scale-95 data-[state=closed]:opacity-0 data-[state=open]:scale-100 data-[state=open]:opacity-100 motion-reduce:transition-none"
+        className="flex max-h-(--radix-popover-content-available-height) w-[min(24rem,calc(100vw-2rem))] origin-[var(--radix-popover-content-transform-origin)] flex-col overflow-hidden p-0 transition-[opacity,transform] duration-150 data-[state=closed]:scale-95 data-[state=closed]:opacity-0 data-[state=open]:scale-100 data-[state=open]:opacity-100 motion-reduce:transition-none"
       >
-        <div className="flex items-center justify-between border-b px-4 py-3.5">
+        <div className="flex shrink-0 items-center justify-between border-b px-4 py-3.5">
           <h2
             id="notifications-title"
             className="font-heading text-sm font-bold text-text-primary"
@@ -43,46 +46,74 @@ function NotificationsPopover() {
           <span className="text-xs text-text-secondary">Recentes</span>
         </div>
 
-        {demoAlertSummaries.length > 0 ? (
-          <ul
-            aria-label="Alertas recentes"
-            className="max-h-[min(60vh,24rem)] divide-y overflow-y-auto"
-          >
-            {demoAlertSummaries.map((alert) => (
-              <li key={alert.id}>
-                <article className="space-y-1.5 px-4 py-3 transition-colors hover:bg-canvas">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="truncate text-[11px] font-semibold tracking-wide text-text-secondary">
-                      {alert.id} <span aria-hidden="true">·</span>{' '}
-                      {alert.ruleCode}
-                    </span>
-                    <time className="shrink-0 text-[11px] text-text-secondary">
-                      {alert.time}
-                    </time>
-                  </div>
-                  <p className="text-sm leading-snug font-medium text-text-primary">
-                    {alert.title}
+        <div className="min-h-0 max-h-[min(60vh,24rem)] overflow-y-auto overscroll-contain">
+          {alertCount > 0 ? (
+            <>
+              <div className="relative isolate mx-3 mt-3 mb-1 flex items-center gap-1 overflow-hidden rounded-lg bg-linear-to-br from-[#E8F5D9] to-[#CDEFF4] px-2 py-1 sm:gap-1.5 sm:px-3">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 -z-10"
+                >
+                  <span className="absolute -top-12 -right-5 size-36 rounded-full border-[0.875rem] border-white/45" />
+                  <span className="absolute -right-12 -bottom-24 size-48 rounded-full border border-primary/10" />
+                </div>
+                <TraceMascot
+                  variant="happyWave"
+                  size="clamp(5.5rem, 24vw, 6rem)"
+                  className="-my-1"
+                />
+                <div className="min-w-0">
+                  <p className="font-heading text-base leading-snug font-bold text-primary-deep">
+                    Olá, eu sou a Trace!
                   </p>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-xs text-text-secondary">
-                      Ocorrência {alert.entityId}
-                    </span>
-                    <RiskBadge label={alert.severity} tone={alert.severity} />
-                  </div>
-                </article>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <EmptyState
-            icon={Bell}
-            title="Nenhuma notificação"
-            description="Não há alertas recentes para exibir."
-            className="min-h-0 rounded-none border-0 py-8"
-          />
-        )}
+                  <p className="mt-1 text-sm leading-snug text-text-primary">
+                    {alertCount === 1
+                      ? 'Separei 1 alerta recente para você acompanhar.'
+                      : `Separei ${alertCount} alertas recentes para você acompanhar.`}
+                  </p>
+                </div>
+              </div>
+              <ul aria-label="Alertas recentes" className="divide-y">
+                {demoAlertSummaries.map((alert) => (
+                  <li key={alert.id}>
+                    <article className="space-y-1.5 px-4 py-3 transition-colors hover:bg-canvas">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="truncate text-[11px] font-semibold tracking-wide text-text-secondary">
+                          {alert.id} <span aria-hidden="true">·</span>{' '}
+                          {alert.ruleCode}
+                        </span>
+                        <time className="shrink-0 text-[11px] text-text-secondary">
+                          {alert.time}
+                        </time>
+                      </div>
+                      <p className="text-sm leading-snug font-medium text-text-primary">
+                        {alert.title}
+                      </p>
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-xs text-text-secondary">
+                          Ocorrência {alert.entityId}
+                        </span>
+                        <RiskBadge
+                          label={alert.severity}
+                          tone={alert.severity}
+                        />
+                      </div>
+                    </article>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <EmptyState
+              mascotVariant="happyWave"
+              title="Nenhuma notificação"
+              description="Não há alertas recentes para exibir."
+              className="min-h-0 rounded-none border-0 py-8"
+            />
+          )}
+        </div>
 
-        <div className="border-t p-2">
+        <div className="shrink-0 border-t p-2">
           <Link
             to="/alertas"
             onClick={() => setIsOpen(false)}
