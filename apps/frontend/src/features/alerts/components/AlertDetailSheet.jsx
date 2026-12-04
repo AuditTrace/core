@@ -12,10 +12,11 @@ import {
   SheetTitle,
 } from '@/shared/components/ui'
 import {
-  DECISION_LABELS,
-  SEVERITY_LABELS,
-  STATUS_LABELS,
   formatAlertDate,
+  getDecisionLabel,
+  getSeverityLabel,
+  getSeverityTone,
+  getStatusLabel,
 } from '../utils/alertPresentation'
 
 function AlertDetailSheet({
@@ -31,6 +32,7 @@ function AlertDetailSheet({
   }
 
   const isReviewed = alert.status === 'Reviewed'
+  const uniqueEvidenceIds = Array.from(new Set(alert.evidenceIds ?? []))
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -51,10 +53,10 @@ function AlertDetailSheet({
             </Badge>
             <Badge variant="secondary">{alert.policyCode}</Badge>
             <RiskBadge
-              label={SEVERITY_LABELS[alert.severity] ?? alert.severity}
-              tone={alert.severity}
+              label={getSeverityLabel(alert.severity)}
+              tone={getSeverityTone(alert.severity)}
             />
-            <StatusBadge label={STATUS_LABELS[alert.status] ?? alert.status} />
+            <StatusBadge label={getStatusLabel(alert.status)} />
           </div>
           <SheetTitle className="mt-2 text-left text-lg">
             {alert.title}
@@ -98,12 +100,12 @@ function AlertDetailSheet({
                 className="size-4 text-text-secondary"
               />
               <h3 className="font-heading text-xs font-semibold tracking-wide text-text-secondary uppercase">
-                Evidências vinculadas ({alert.evidenceIds?.length ?? 0})
+                Evidências vinculadas ({uniqueEvidenceIds.length})
               </h3>
             </div>
-            {alert.evidenceIds?.length > 0 ? (
+            {uniqueEvidenceIds.length > 0 ? (
               <ul className="flex flex-wrap gap-2">
-                {alert.evidenceIds.map((evidenceId) => (
+                {uniqueEvidenceIds.map((evidenceId) => (
                   <li key={evidenceId}>
                     <Badge variant="outline" className="font-mono text-xs">
                       {evidenceId}
@@ -135,7 +137,7 @@ function AlertDetailSheet({
                   <div>
                     <dt className="text-text-secondary">Decisão</dt>
                     <dd className="font-medium text-text-primary">
-                      {DECISION_LABELS[alert.decision] ?? alert.decision}
+                      {getDecisionLabel(alert.decision)}
                     </dd>
                   </div>
                   <div>

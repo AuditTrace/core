@@ -39,31 +39,86 @@ import { AlertDetailSheet } from '../components/AlertDetailSheet'
 import { AlertReviewDialog } from '../components/AlertReviewDialog'
 import { DEMO_ALERTS } from '../mocks/demoAlerts'
 import {
-  DECISION_LABELS,
   EVIDENCE_FILTER_OPTIONS,
   SEVERITY_LABELS,
   SORT_OPTIONS,
   STATUS_LABELS,
   applyVisualAlertFilters,
   formatAlertDate,
+  getDecisionLabel,
+  getSeverityLabel,
+  getSeverityTone,
+  getStatusLabel,
   isValidAlertListPayload,
   isValidAlertPayload,
 } from '../utils/alertPresentation'
 
 const VALID_TABS = new Set(['fila', 'todos', 'revisados'])
+const VALID_SEVERITIES = new Set(['all', ...Object.keys(SEVERITY_LABELS)])
+const VALID_POLICIES = new Set(['all', 'R01', 'R02', 'R03', 'R04'])
+const VALID_STATUSES = new Set(['all', ...Object.keys(STATUS_LABELS)])
+const VALID_EVIDENCE_FILTERS = new Set(
+  EVIDENCE_FILTER_OPTIONS.map((opt) => opt.value),
+)
+const VALID_SORT_OPTIONS = new Set(SORT_OPTIONS.map((opt) => opt.value))
+
+function sanitizeParam(value, validSet, fallback) {
+  return value && validSet.has(value) ? value : fallback
+}
+
+function translateApiError(error, fallbackMessage) {
+  switch (error?.code) {
+    case 'NETWORK_ERROR':
+      return 'Não foi possível conectar ao servidor da API.'
+    case 'NOT_FOUND':
+      return 'O recurso solicitado não foi encontrado no backend.'
+    case 'CONFLICT':
+      return 'Este alerta já foi revisado ou está em conflito de atualização.'
+    case 'VALIDATION_ERROR':
+      return 'Os dados enviados não atendem às validações da API.'
+    case 'SUPABASE_UNAVAILABLE':
+      return 'O serviço de persistência está temporariamente indisponível.'
+    case 'PERSISTENCE_ERROR':
+    case 'INTERNAL_ERROR':
+      return 'Ocorreu um erro interno ao processar a solicitação.'
+    case 'UNEXPECTED_RESPONSE':
+      return 'A API retornou uma resposta em formato inesperado.'
+    default:
+      return fallbackMessage
+  }
+}
 
 function AlertsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const selectedActorId = useIdentityStore((state) => state.selectedActorId)
 
-  const rawTab = searchParams.get('aba')
-  const activeTab = VALID_TABS.has(rawTab) ? rawTab : 'fila'
-  const severityFilter = searchParams.get('severidade') || 'all'
-  const policyFilter = searchParams.get('politica') || 'all'
-  const statusFilter = searchParams.get('status') || 'all'
-  const evidenceFilter = searchParams.get('evidencia') || 'all'
+  const activeTab = sanitizeParam(searchParams.get('aba'), VALID_TABS, 'fila')
+  const severityFilter = sanitizeParam(
+    searchParams.get('severidade'),
+    VALID_SEVERITIES,
+    'all',
+  )
+  const policyFilter = sanitizeParam(
+    searchParams.get('politica'),
+    VALID_POLICIES,
+    'all',
+  )
+  const statusFilter = sanitizeParam(
+    searchParams.get('status'),
+    VALID_STATUSES,
+    'all',
+  )
+  const evidenceFilter = sanitizeParam(
+    searchParams.get('evidencia'),
+    VALID_EVIDENCE_FILTERS,
+    'all',
+  )
   const searchFilter = searchParams.get('busca') || ''
-  const sortOrder = searchParams.get('ordenacao') || 'fifo'
+  const sortOrder = sanitizeParam(
+    searchParams.get('ordenacao'),
+    VALID_SORT_OPTIONS,
+    'fifo',
+  )
 
   const [alerts, setAlerts] = useState([])
   const [apiHeadAlertId, setApiHeadAlertId] = useState(null)
@@ -71,17 +126,27 @@ function AlertsPage() {
   const [errorMessage, setErrorMessage] = useState('')
   const [isDemoMode, setIsDemoMode] = useState(false)
 
-  const [detailAlert, setDetailAlert] = useState(null)
+  const [detailAlertId, setDetailAlertId] = useState(null)
   const [reviewAlertTarget, setReviewAlertTarget] = useState(null)
   const [reviewSubmitting, setReviewSubmitting] = useState(false)
   const [reviewError, setReviewError] = useState('')
+  const [reviewFeedback, setReviewFeedback] = useState('')
 
-  const requestAbortRef = useRef(null)
-  const requestIdRef = useRef(0)
+  const listAbortRef = useRef(null)
+  const listRequestIdRef = useRef(0)
+  const nextHeadAbortRef = useRef(null)
+  const modeVersionRef = useRef(0)
+  const reviewSubmittingRef = useRef(false)
   const sheetTriggerRef = useRef(null)
+  const reviewTriggerRef = useRef(null)
+
+  const detailAlert = useMemo(
+    () => alerts.find((item) => item.id === detailAlertId) ?? null,
+    [alerts, detailAlertId],
+  )
 
   const updateUrlParam = useCallback(
-    (key, value, defaultValue) => {
+    (key, value, defaultValue, { replace = false } = {}) => {
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev)
@@ -92,103 +157,140 @@ function AlertsPage() {
           }
           return next
         },
-        { replace: true },
+        { replace },
       )
     },
     [setSearchParams],
   )
 
-  const fetchAlertsData = useCallback(async (requestId, signal) => {
-    const [listResult, nextResult] = await Promise.allSettled([
-      apiClient.get('/alerts', { signal }),
-      apiClient.get('/alerts/next', { signal }),
-    ])
+  const fetchAlertsData = useCallback(
+    async (requestId, modeVersion, signal) => {
+      const [listResult, nextResult] = await Promise.allSettled([
+        apiClient.get('/alerts', { signal }),
+        apiClient.get('/alerts/next', { signal }),
+      ])
 
-    if (requestId !== requestIdRef.current) {
-      return
-    }
-
-    if (listResult.status === 'rejected') {
-      const error = listResult.reason
-      if (error?.code === 'REQUEST_ABORTED') {
+      if (
+        requestId !== listRequestIdRef.current ||
+        modeVersion !== modeVersionRef.current
+      ) {
         return
       }
-      setAlerts([])
-      setApiHeadAlertId(null)
-      setErrorMessage(
-        error?.message ||
-          'Não foi possível consultar os alertas no backend Express.',
-      )
+
+      if (listResult.status === 'rejected') {
+        const error = listResult.reason
+        if (error?.code === 'REQUEST_ABORTED') {
+          return
+        }
+        setAlerts([])
+        setApiHeadAlertId(null)
+        setErrorMessage(
+          translateApiError(
+            error,
+            'Não foi possível consultar os alertas no backend Express.',
+          ),
+        )
+        setLoading(false)
+        return
+      }
+
+      const listData = listResult.value
+      if (!isValidAlertListPayload(listData)) {
+        setAlerts([])
+        setApiHeadAlertId(null)
+        setErrorMessage(
+          'A API retornou registros de alerta inválidos ou incompletos.',
+        )
+        setLoading(false)
+        return
+      }
+
+      let resolvedHeadId = null
+      if (
+        nextResult.status === 'fulfilled' &&
+        isValidAlertPayload(nextResult.value)
+      ) {
+        resolvedHeadId = nextResult.value.id
+      }
+
+      setAlerts(listData)
+      setApiHeadAlertId(resolvedHeadId)
+      setErrorMessage('')
+      setIsDemoMode(false)
       setLoading(false)
-      return
-    }
-
-    const listData = listResult.value
-    if (!isValidAlertListPayload(listData)) {
-      setAlerts([])
-      setApiHeadAlertId(null)
-      setErrorMessage(
-        'A API retornou registros de alerta inválidos ou incompletos.',
-      )
-      setLoading(false)
-      return
-    }
-
-    let resolvedHeadId = null
-    if (
-      nextResult.status === 'fulfilled' &&
-      isValidAlertPayload(nextResult.value)
-    ) {
-      resolvedHeadId = nextResult.value.id
-    }
-
-    setAlerts(listData)
-    setApiHeadAlertId(resolvedHeadId)
-    setErrorMessage('')
-    setIsDemoMode(false)
-    setLoading(false)
-  }, [])
+    },
+    [],
+  )
 
   const loadFromApi = useCallback(() => {
-    requestAbortRef.current?.abort()
+    listAbortRef.current?.abort()
+    nextHeadAbortRef.current?.abort()
+
     const controller = new AbortController()
-    requestAbortRef.current = controller
-    requestIdRef.current += 1
-    const currentId = requestIdRef.current
+    listAbortRef.current = controller
+    listRequestIdRef.current += 1
+    modeVersionRef.current += 1
+
+    const currentListId = listRequestIdRef.current
+    const currentModeVersion = modeVersionRef.current
 
     setLoading(true)
     setErrorMessage('')
     setIsDemoMode(false)
-    fetchAlertsData(currentId, controller.signal)
+    setDetailAlertId(null)
+    setReviewAlertTarget(null)
+    setReviewError('')
+    setReviewFeedback('')
+    fetchAlertsData(currentListId, currentModeVersion, controller.signal)
   }, [fetchAlertsData])
 
   useEffect(() => {
     const controller = new AbortController()
-    requestAbortRef.current = controller
-    requestIdRef.current += 1
-    const currentId = requestIdRef.current
+    listAbortRef.current = controller
+    listRequestIdRef.current += 1
+    modeVersionRef.current += 1
 
-    fetchAlertsData(currentId, controller.signal)
+    const currentListId = listRequestIdRef.current
+    const currentModeVersion = modeVersionRef.current
+
+    fetchAlertsData(currentListId, currentModeVersion, controller.signal)
 
     return () => {
-      controller.abort()
+      listAbortRef.current?.abort()
+      nextHeadAbortRef.current?.abort()
+      listRequestIdRef.current += 1
+      modeVersionRef.current += 1
     }
   }, [fetchAlertsData])
 
   function activateDemoMode() {
-    requestAbortRef.current?.abort()
-    requestAbortRef.current = null
-    requestIdRef.current += 1
+    listAbortRef.current?.abort()
+    nextHeadAbortRef.current?.abort()
+    listAbortRef.current = null
+    nextHeadAbortRef.current = null
+    listRequestIdRef.current += 1
+    modeVersionRef.current += 1
 
     setIsDemoMode(true)
     setErrorMessage('')
     setLoading(false)
     setApiHeadAlertId(null)
-    setAlerts(DEMO_ALERTS.map((item) => ({ ...item })))
+    setDetailAlertId(null)
+    setReviewAlertTarget(null)
+    setReviewError('')
+    setReviewFeedback('')
+    setAlerts(
+      DEMO_ALERTS.map((item) => ({
+        ...item,
+        evidenceIds: Array.isArray(item.evidenceIds)
+          ? [...item.evidenceIds]
+          : [],
+      })),
+    )
   }
 
   // No modo demonstração a lista segue a ordem FIFO; no modo API, exibe apenas
-  // a cabeça confirmada por GET /api/alerts/next para não inferir posição incorreta.
+  // a cabeça confirmada por GET /api/alerts/next e ainda não revisada.
   const fifoPositionMap = useMemo(() => {
     const map = new Map()
     if (isDemoMode) {
@@ -202,7 +304,12 @@ function AlertsPage() {
       return map
     }
 
-    if (apiHeadAlertId) {
+    if (
+      apiHeadAlertId &&
+      alerts.some(
+        (item) => item.id === apiHeadAlertId && item.status !== 'Reviewed',
+      )
+    ) {
       map.set(apiHeadAlertId, 1)
     }
     return map
@@ -261,8 +368,15 @@ function AlertsPage() {
     decision,
     justification,
   }) {
+    if (reviewSubmittingRef.current) {
+      return
+    }
+
+    reviewSubmittingRef.current = true
     setReviewSubmitting(true)
     setReviewError('')
+
+    const startingModeVersion = modeVersionRef.current
 
     try {
       if (isDemoMode) {
@@ -281,6 +395,9 @@ function AlertsPage() {
           ),
         )
         setReviewAlertTarget(null)
+        setReviewFeedback(
+          `Revisão do alerta ${alertId} registrada em modo demonstração.`,
+        )
         return
       }
 
@@ -288,6 +405,10 @@ function AlertsPage() {
         `/alerts/${encodeURIComponent(alertId)}/reviews`,
         { actorId, decision, justification },
       )
+
+      if (modeVersionRef.current !== startingModeVersion) {
+        return
+      }
 
       const updatedAlert =
         result && typeof result === 'object' && 'alert' in result
@@ -303,36 +424,51 @@ function AlertsPage() {
       setAlerts((prev) =>
         prev.map((item) => (item.id === alertId ? updatedAlert : item)),
       )
+      setApiHeadAlertId((prev) => (prev === alertId ? null : prev))
       setReviewAlertTarget(null)
 
-      requestAbortRef.current?.abort()
+      const auditEventId = result?.auditEvent?.id
+      setReviewFeedback(
+        auditEventId
+          ? `Revisão do alerta ${alertId} registrada com evento de auditoria ${auditEventId}.`
+          : `Revisão do alerta ${alertId} registrada com sucesso.`,
+      )
+
+      nextHeadAbortRef.current?.abort()
       const nextController = new AbortController()
-      requestAbortRef.current = nextController
-      requestIdRef.current += 1
-      const currentNextRequestId = requestIdRef.current
+      nextHeadAbortRef.current = nextController
 
       try {
         const nextHead = await apiClient.get('/alerts/next', {
           signal: nextController.signal,
         })
-        if (currentNextRequestId !== requestIdRef.current) {
+        if (modeVersionRef.current !== startingModeVersion) {
           return
         }
         setApiHeadAlertId(isValidAlertPayload(nextHead) ? nextHead.id : null)
       } catch (nextError) {
         if (
-          currentNextRequestId !== requestIdRef.current ||
+          modeVersionRef.current !== startingModeVersion ||
           nextError?.code === 'REQUEST_ABORTED'
         ) {
           return
         }
-        setApiHeadAlertId(null)
+        if (nextError?.status === 404 || nextError?.code === 'NOT_FOUND') {
+          setApiHeadAlertId(null)
+        }
       }
     } catch (error) {
+      if (modeVersionRef.current !== startingModeVersion) {
+        return
+      }
       setReviewError(
-        error?.message || 'Não foi possível registrar a revisão do alerta.',
+        translateApiError(
+          error,
+          error?.message || 'Não foi possível registrar a revisão do alerta.',
+        ),
       )
     } finally {
+      reviewSubmittingRef.current = false
       setReviewSubmitting(false)
     }
   }
@@ -349,7 +485,7 @@ function AlertsPage() {
         next.delete('ordenacao')
         return next
       },
-      { replace: true },
+      { replace: false },
     )
   }
 
@@ -396,6 +532,24 @@ function AlertsPage() {
           </div>
         }
       />
+
+      {reviewFeedback && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary-soft px-4 py-2.5 text-sm text-text-primary"
+        >
+          <span>{reviewFeedback}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setReviewFeedback('')}
+          >
+            Dispensar
+          </Button>
+        </div>
+      )}
 
       <section
         aria-label="Resumo dos alertas"
@@ -499,7 +653,9 @@ function AlertsPage() {
                 placeholder="Buscar por ID, título ou assunto..."
                 value={searchFilter}
                 onChange={(event) =>
-                  updateUrlParam('busca', event.target.value, '')
+                  updateUrlParam('busca', event.target.value, '', {
+                    replace: true,
+                  })
                 }
                 className="md:col-span-3 lg:col-span-2"
               />
@@ -678,6 +834,7 @@ function AlertsPage() {
                     const fifoPos = fifoPositionMap.get(alert.id) ?? null
                     const isHead = fifoPos === 1
                     const isReviewed = alert.status === 'Reviewed'
+                    const evidenceCount = new Set(alert.evidenceIds ?? []).size
 
                     return (
                       <li
@@ -706,17 +863,10 @@ function AlertsPage() {
                               {alert.policyCode}
                             </Badge>
                             <RiskBadge
-                              label={
-                                SEVERITY_LABELS[alert.severity] ??
-                                alert.severity
-                              }
-                              tone={alert.severity}
+                              label={getSeverityLabel(alert.severity)}
+                              tone={getSeverityTone(alert.severity)}
                             />
-                            <StatusBadge
-                              label={
-                                STATUS_LABELS[alert.status] ?? alert.status
-                              }
-                            />
+                            <StatusBadge label={getStatusLabel(alert.status)} />
                           </div>
 
                           <h2 className="font-heading text-base font-semibold text-text-primary">
@@ -730,20 +880,22 @@ function AlertsPage() {
                                 ? `${alert.subjectName} (${alert.subjectId})`
                                 : alert.subjectId}
                             </span>{' '}
-                            · Evidências: {alert.evidenceIds?.length ?? 0} ·{' '}
+                            · Evidências: {evidenceCount} ·{' '}
                             {formatAlertDate(alert.createdAt)}
                           </p>
 
-                          {isReviewed && alert.decisionJustification && (
-                            <p className="text-xs text-text-secondary">
-                              Decisão:{' '}
-                              <strong className="text-text-primary">
-                                {DECISION_LABELS[alert.decision] ??
-                                  alert.decision}
-                              </strong>{' '}
-                              — {alert.decisionJustification}
-                            </p>
-                          )}
+                          {isReviewed &&
+                            (alert.decision || alert.decisionJustification) && (
+                              <p className="text-xs text-text-secondary">
+                                Decisão:{' '}
+                                <strong className="text-text-primary">
+                                  {getDecisionLabel(alert.decision)}
+                                </strong>
+                                {alert.decisionJustification
+                                  ? ` — ${alert.decisionJustification}`
+                                  : ''}
+                              </p>
+                            )}
                         </div>
 
                         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -753,7 +905,7 @@ function AlertsPage() {
                             size="sm"
                             onClick={(event) => {
                               sheetTriggerRef.current = event.currentTarget
-                              setDetailAlert(alert)
+                              setDetailAlertId(alert.id)
                             }}
                           >
                             <Eye aria-hidden="true" className="mr-1.5 size-4" />
@@ -763,7 +915,9 @@ function AlertsPage() {
                             <Button
                               type="button"
                               size="sm"
-                              onClick={() => {
+                              disabled={reviewSubmitting}
+                              onClick={(event) => {
+                                reviewTriggerRef.current = event.currentTarget
                                 setReviewError('')
                                 setReviewAlertTarget(alert)
                               }}
@@ -790,7 +944,7 @@ function AlertsPage() {
         open={Boolean(detailAlert)}
         restoreFocusRef={sheetTriggerRef}
         onOpenChange={(open) => {
-          if (!open) setDetailAlert(null)
+          if (!open) setDetailAlertId(null)
         }}
         onStartReview={(target) => {
           setReviewError('')
@@ -805,6 +959,7 @@ function AlertsPage() {
         open={Boolean(reviewAlertTarget)}
         submitting={reviewSubmitting}
         errorMessage={reviewError}
+        restoreFocusRef={reviewTriggerRef}
         onOpenChange={(open) => {
           if (!open) {
             setReviewError('')

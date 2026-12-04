@@ -15,7 +15,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/shared/components/ui'
-import { DECISION_LABELS, SEVERITY_LABELS } from '../utils/alertPresentation'
+import {
+  DECISION_LABELS,
+  getSeverityLabel,
+  getSeverityTone,
+} from '../utils/alertPresentation'
 
 function AlertReviewDialog({
   alert,
@@ -25,12 +29,16 @@ function AlertReviewDialog({
   errorMessage,
   onOpenChange,
   onSubmitReview,
+  restoreFocusRef,
 }) {
   const [decision, setDecision] = useState('acknowledged')
   const [justification, setJustification] = useState('')
   const [validationError, setValidationError] = useState('')
 
   function handleOpenChange(nextOpen) {
+    if (!nextOpen && submitting) {
+      return
+    }
     if (!nextOpen) {
       setDecision('acknowledged')
       setJustification('')
@@ -41,6 +49,9 @@ function AlertReviewDialog({
 
   async function handleSubmit(event) {
     event.preventDefault()
+    if (submitting) {
+      return
+    }
 
     if (!justification.trim()) {
       setValidationError(
@@ -66,7 +77,23 @@ function AlertReviewDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent
+        className="sm:max-w-lg"
+        showCloseButton={!submitting}
+        onEscapeKeyDown={(event) => {
+          if (submitting) event.preventDefault()
+        }}
+        onPointerDownOutside={(event) => {
+          if (submitting) event.preventDefault()
+        }}
+        onCloseAutoFocus={(event) => {
+          if (restoreFocusRef?.current) {
+            event.preventDefault()
+            restoreFocusRef.current.focus()
+            restoreFocusRef.current = null
+          }
+        }}
+      >
         <DialogHeader>
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline" className="font-mono text-xs">
@@ -74,8 +101,8 @@ function AlertReviewDialog({
             </Badge>
             <Badge variant="secondary">{alert.policyCode}</Badge>
             <RiskBadge
-              label={SEVERITY_LABELS[alert.severity] ?? alert.severity}
-              tone={alert.severity}
+              label={getSeverityLabel(alert.severity)}
+              tone={getSeverityTone(alert.severity)}
             />
           </div>
           <DialogTitle className="mt-2">
@@ -97,7 +124,11 @@ function AlertReviewDialog({
             >
               Decisão
             </label>
-            <Select value={decision} onValueChange={setDecision}>
+            <Select
+              value={decision}
+              onValueChange={setDecision}
+              disabled={submitting}
+            >
               <SelectTrigger id="alert-review-decision">
                 <SelectValue placeholder="Selecione uma decisão" />
               </SelectTrigger>
@@ -121,13 +152,14 @@ function AlertReviewDialog({
             <textarea
               id="alert-review-justification"
               rows={4}
+              disabled={submitting}
               value={justification}
               onChange={(event) => {
                 setJustification(event.target.value)
                 if (validationError) setValidationError('')
               }}
               placeholder="Descreva a análise das evidências e o motivo da decisão..."
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-text-primary shadow-xs placeholder:text-text-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-text-primary shadow-xs placeholder:text-text-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
             />
           </div>
 
