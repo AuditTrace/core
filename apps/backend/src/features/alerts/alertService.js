@@ -176,9 +176,13 @@ export function createAlertsService({
    * Avança a cabeça da fila FIFO caso contenha alertas já revisados
    * (suporta revisão fora da cabeça sem perder a ordem dos pendentes).
    *
-   * Complexidade Big O: O(m * (1 + k)) no pior caso de uma chamada ao saltar m
-   * alertas já revisados na frente da fila (com k evidências por alerta);
-   * O(1) amortizado na fila ao longo das operações.
+   * Revalida `alertQueue.peek() === nextId` após o `await` para evitar que
+   * chamadas simultâneas desenfileirem o próximo item pendente, e nunca remove
+   * um alerta cuja revisão ainda está em andamento (`reviewingAlertIds`).
+   *
+   * Complexidade Big O: O(m * (T_findById + 1)) no pior caso ao saltar m alertas
+   * já revisados na frente da fila, onde T_findById = O(1 + k) no repositório em
+   * memória (k = evidências do alerta); O(1 + k) amortizado ao longo das operações.
    *
    * @returns {Promise<object | null>}
    */
@@ -190,11 +194,20 @@ export function createAlertsService({
       }
 
       const alert = await alertRepository.findById(nextId)
+
+      // Impede remoção prematura da FIFO enquanto a revisão/auditoria está em andamento.
+      if (reviewingAlertIds.has(nextId)) {
+        return alert
+      }
+
       if (alert && alert.status !== ALERT_STATUSES.REVIEWED) {
         return alert
       }
 
-      alertQueue.dequeue()
+      // Revalida a cabeça após o await para evitar dupla remoção em chamadas concorrentes.
+      if (alertQueue.peek() === nextId) {
+        alertQueue.dequeue()
+      }
     }
   }
 
@@ -371,13 +384,23 @@ export function createAlertsService({
         })
       } catch (auditError) {
         // Reverte o estado em memória para manter consistência com auditoria e FIFO.
-        await alertRepository.update(normalizedAlertId, {
-          status: existing.status,
-          decision: existing.decision,
-          decisionJustification: existing.decisionJustification,
-          reviewedBy: existing.reviewedBy,
-          reviewedAt: existing.reviewedAt,
-        })
+        try {
+          await alertRepository.update(normalizedAlertId, {
+            status: existing.status,
+            decision: existing.decision,
+            decisionJustification: existing.decisionJustification,
+            reviewedBy: existing.reviewedBy,
+            reviewedAt: existing.reviewedAt,
+          })
+        } catch (rollbackError) {
+          const combinedError = createDomainError(
+            auditError?.code || 'PERSISTENCE_ERROR',
+            auditError?.message ||
+              'Audit persistence failed and rollback failed',
+          )
+          combinedError.cause = { auditError, rollbackError }
+          throw combinedError
+        }
         throw auditError
       }
 
