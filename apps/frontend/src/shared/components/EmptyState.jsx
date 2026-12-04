@@ -1,5 +1,6 @@
 import { Inbox } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { TraceMascot } from '@/shared/components/TraceMascot'
 
 function EmptyState({
   icon: Icon = Inbox,
@@ -7,6 +8,8 @@ function EmptyState({
   description,
   action,
   className,
+  mascotVariant,
+  mascotAlt = '',
 }) {
   return (
     <section
@@ -15,9 +18,18 @@ function EmptyState({
         className,
       )}
     >
-      <span className="mb-4 grid size-11 place-items-center rounded-full bg-primary-soft text-primary">
-        <Icon aria-hidden="true" className="size-5" />
-      </span>
+      {mascotVariant ? (
+        <TraceMascot
+          variant={mascotVariant}
+          alt={mascotAlt}
+          size={88}
+          className="mb-3"
+        />
+      ) : (
+        <span className="mb-4 grid size-11 place-items-center rounded-full bg-primary-soft text-primary">
+          <Icon aria-hidden="true" className="size-5" />
+        </span>
+      )}
       <h2 className="font-heading text-base font-semibold text-text-primary">
         {title}
       </h2>

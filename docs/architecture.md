@@ -73,6 +73,12 @@ apps/backend/src/
 
 Um fluxo simples pode usar menos camadas. Não criar cinco arquivos por feature por convenção.
 
+### App Shell do frontend
+
+`app/layouts/SharedLayout` reúne o header global, a navegação lateral e a área de conteúdo com breadcrumbs e `Outlet`. Desktop e `Sheet` mobile renderizam os mesmos grupos e links de `navigation.js`. A preferência de largura no desktop usa a chave existente no `localStorage`. A abertura do `Sheet` é estado local e independe dessa preferência.
+
+O menu de identidade continua usando a store de atores simulados, e o popover de notificações lê os resumos demonstrativos existentes. O layout mantém esses controles no header e as páginas sob suas rotas atuais. `shared/components/TraceMascot` centraliza as cinco variantes SVG e é usado no popover e na página 404. Cada tela fornece o texto, a navegação e o contexto de acessibilidade. A biblioteca e os usos estão na [especificação de interface](./ui-specification.md#trace).
+
 ### Contratos internos e dependências
 
 - Controllers recebem e devolvem contratos HTTP documentados em [api-contracts.md](./api-contracts.md).
@@ -128,7 +134,7 @@ Cada frente pode desenvolver contra mocks que respeitem essas interfaces. Integr
 2. Aprovar tabelas propostas `purchase_approvals` e `security_assessments`, seus campos, estados e cardinalidade do histórico.
 3. Definir estados permitidos existentes/propostos para compras, revisão de fornecedor, alerta, severidade e aprovação, compatíveis com seed e UI.
 4. Definir tipo/direção de `fornecedor_dependencias`, condição de risco R04 e caminho quando houver mais de uma evidência.
-5. Definir cadeia de auditoria global ou por entidade/compra, ordenação FIFO após reinício e coordenação de gravações concorrentes.
+5. Confirmar com a equipe a cadeia global definida no schema v2 da PR #13 (ainda não integrada a `develop`), a ordenação FIFO após reinício e a coordenação de gravações concorrentes. A feature de Auditoria segue provisoriamente a raiz global única do schema.
 6. Escolher transação por RPC Supabase ou conexão PostgreSQL explícita e política de permissões correspondente.
 7. Escolher como o backend carrega variáveis server-only em desenvolvimento; os templates de ambiente não carregam valores por si mesmos.
 8. Definir deduplicação/gatilhos de alertas, evidências canônicas (incluindo a tabela existente `evidencias`) e estados de revisão.
