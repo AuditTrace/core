@@ -22,6 +22,7 @@ Este documento é a referência de ownership. Decisões técnicas ficam em [arch
 - Design System e identidade visual.
 - Configuração do Tailwind CSS e shadcn/ui.
 - Layout, sidebar, header e rotas.
+- Landing institucional e fluxo de seleção de identidade demonstrativa.
 - Componentes visuais reutilizáveis.
 - Gerenciamento de estado compartilhado.
 - Dashboard e indicadores dinâmicos.

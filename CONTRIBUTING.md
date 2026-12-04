@@ -40,6 +40,8 @@ npm run start:backend
 
 `npm run dev` é um atalho para `npm run dev:frontend`; não inicia o backend. Execute `dev:frontend` e `dev:backend` em terminais separados. Este é o conjunto de scripts da raiz; para o quick start, consulte também [README.md](README.md#como-clonar-e-instanciar-o-projeto).
 
+Em uma verificação de desenvolvimento, utilidades do Tailwind em um JSX criado com o Vite em execução ficaram ausentes do CSS servido, mesmo após recarregar a página. Se isso ocorrer, reinicie o servidor do frontend com `npm run dev:frontend` como solução temporária. A causa da divergência visual observada originalmente permanece sem confirmação.
+
 O frontend usa `fetch` por `apps/frontend/src/shared/api/apiClient.js`, com `/api` como base e proxy Vite em desenvolvimento. Para outra implantação, `VITE_API_BASE_URL` pode indicar a origem/base pública do backend; nunca use essa variável para credenciais. O cliente devolve `data` e lança `ApiError` para erros padronizados. Consulte [api-contracts.md](docs/api-contracts.md#infraestrutura-compartilhada-implementada) para exemplos e códigos.
 
 Os testes automatizados da infraestrutura rodam separadamente dos testes acadêmicos:
