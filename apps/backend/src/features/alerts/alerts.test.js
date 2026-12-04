@@ -954,6 +954,370 @@ async function runAlertsCoreTests() {
     JSON.stringify(staleQueue.toArray()) === JSON.stringify(['ALT-901']),
     'Stale peekNextAlert must keep ALT-901 at head of FIFO',
   )
+
+  // 17. Dirty read em getAlert pausado antes de reviewAlert com auditoria pendente + rollback
+  const dirtyGetRepo = createInMemoryAlertRepository()
+  const dirtyGetQueue = createTestQueueStub()
+  const dirtyGetAuditDeferred = createDeferred()
+  let pauseDirtyGet = false
+  let dirtyGetFindDeferred = null
+  const dirtyGetService = createAlertsService({
+    alertRepository: {
+      save: dirtyGetRepo.save,
+      update: dirtyGetRepo.update,
+      findAll: dirtyGetRepo.findAll,
+      has: dirtyGetRepo.has,
+      async findById(id) {
+        const res = await dirtyGetRepo.findById(id)
+        if (pauseDirtyGet && id === 'ALT-1000') {
+          dirtyGetFindDeferred = createDeferred()
+          await dirtyGetFindDeferred.promise
+        }
+        return res
+      },
+    },
+    alertQueue: dirtyGetQueue,
+    auditWriter: {
+      appendAuditEvent() {
+        return dirtyGetAuditDeferred.promise
+      },
+    },
+  })
+  await dirtyGetService.createAlert({
+    id: 'ALT-1000',
+    policyCode: 'R01',
+    subjectId: 'PO-1000',
+    title: 'Teste dirty read em getAlert',
+  })
+
+  pauseDirtyGet = true
+  const dirtyGetPromise = dirtyGetService.getAlert({ alertId: 'ALT-1000' })
+  while (!dirtyGetFindDeferred) {
+    await new Promise((resolve) => setTimeout(resolve, 1))
+  }
+  pauseDirtyGet = false
+
+  const dirtyGetReviewPromise = dirtyGetService.reviewAlert({
+    alertId: 'ALT-1000',
+    actorId: 'USR-019',
+    justification: 'Revisão pendente durante getAlert.',
+  })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  dirtyGetFindDeferred.resolve()
+
+  const dirtyGetResult = await dirtyGetPromise
+  assert(
+    dirtyGetResult.status === ALERT_STATUSES.OPEN,
+    'getAlert paused during pending review must never return Reviewed',
+  )
+  dirtyGetAuditDeferred.reject(
+    Object.assign(new Error('Audit fail'), { code: 'PERSISTENCE_ERROR' }),
+  )
+  try {
+    await dirtyGetReviewPromise
+  } catch {
+    // esperado
+  }
+
+  // 18. Dirty read em listAlerts (caminho rápido com pendingReviewSnapshots inicialmente vazio)
+  const dirtyListFastRepo = createInMemoryAlertRepository()
+  const dirtyListFastQueue = createTestQueueStub()
+  const dirtyListFastAudit = createDeferred()
+  let pauseFastFindAll = false
+  let fastFindAllDeferred = null
+  const dirtyListFastService = createAlertsService({
+    alertRepository: {
+      save: dirtyListFastRepo.save,
+      update: dirtyListFastRepo.update,
+      findById: dirtyListFastRepo.findById,
+      has: dirtyListFastRepo.has,
+      async findAll(params) {
+        const rows = await dirtyListFastRepo.findAll(params)
+        if (pauseFastFindAll) {
+          fastFindAllDeferred = createDeferred()
+          await fastFindAllDeferred.promise
+        }
+        return rows
+      },
+    },
+    alertQueue: dirtyListFastQueue,
+    auditWriter: {
+      appendAuditEvent() {
+        return dirtyListFastAudit.promise
+      },
+    },
+  })
+  await dirtyListFastService.createAlert({
+    id: 'ALT-1100',
+    policyCode: 'R02',
+    subjectId: 'PO-1100',
+    title: 'Teste dirty read caminho rápido',
+  })
+
+  pauseFastFindAll = true
+  const fastListPromise = dirtyListFastService.listAlerts({
+    filters: { status: ALERT_STATUSES.REVIEWED },
+  })
+  while (!fastFindAllDeferred) {
+    await new Promise((resolve) => setTimeout(resolve, 1))
+  }
+  pauseFastFindAll = false
+
+  const fastReviewPromise = dirtyListFastService.reviewAlert({
+    alertId: 'ALT-1100',
+    actorId: 'USR-019',
+    justification: 'Revisão em andamento.',
+  })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  dirtyListFastAudit.reject(
+    Object.assign(new Error('Audit fail'), { code: 'PERSISTENCE_ERROR' }),
+  )
+  try {
+    await fastReviewPromise
+  } catch {
+    // esperado
+  }
+  fastFindAllDeferred.resolve()
+  const fastListResult = await fastListPromise
+  assert(
+    fastListResult.length === 0,
+    'listAlerts fast path must not return Reviewed after rollback',
+  )
+
+  // 19. Dirty read em listAlerts (caminho lento lendo Reviewed antes do rollback limpar snapshot)
+  const dirtyListSlowRepo = createInMemoryAlertRepository()
+  const dirtyListSlowQueue = createTestQueueStub()
+  const dirtyListSlowAudit = createDeferred()
+  let pauseSlowFindAll = false
+  let slowFindAllDeferred = null
+  const dirtyListSlowService = createAlertsService({
+    alertRepository: {
+      save: dirtyListSlowRepo.save,
+      update: dirtyListSlowRepo.update,
+      findById: dirtyListSlowRepo.findById,
+      has: dirtyListSlowRepo.has,
+      async findAll(params) {
+        const rows = await dirtyListSlowRepo.findAll(params)
+        if (pauseSlowFindAll) {
+          slowFindAllDeferred = createDeferred()
+          await slowFindAllDeferred.promise
+        }
+        return rows
+      },
+    },
+    alertQueue: dirtyListSlowQueue,
+    auditWriter: {
+      appendAuditEvent() {
+        return dirtyListSlowAudit.promise
+      },
+    },
+  })
+  await dirtyListSlowService.createAlert({
+    id: 'ALT-1200',
+    policyCode: 'R02',
+    subjectId: 'PO-1200',
+    title: 'Teste dirty read caminho lento',
+  })
+
+  const slowReviewPromise = dirtyListSlowService.reviewAlert({
+    alertId: 'ALT-1200',
+    actorId: 'USR-019',
+    justification: 'Revisão pendente no caminho lento.',
+  })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+
+  pauseSlowFindAll = true
+  const slowListPromise = dirtyListSlowService.listAlerts({
+    filters: { status: ALERT_STATUSES.REVIEWED },
+  })
+  while (!slowFindAllDeferred) {
+    await new Promise((resolve) => setTimeout(resolve, 1))
+  }
+  pauseSlowFindAll = false
+
+  dirtyListSlowAudit.reject(
+    Object.assign(new Error('Audit fail'), { code: 'PERSISTENCE_ERROR' }),
+  )
+  try {
+    await slowReviewPromise
+  } catch {
+    // esperado
+  }
+  slowFindAllDeferred.resolve()
+  const slowListResult = await slowListPromise
+  assert(
+    slowListResult.length === 0,
+    'listAlerts slow path must discard stale Reviewed read after rollback',
+  )
+
+  // 20. Após falha dupla (auditoria + rollback), peekNextAlert e reviewAlert não removem da FIFO e sinalizam reconciliação
+  let doubleFailPeekRejected = false
+  try {
+    await doubleFailService.peekNextAlert()
+  } catch (error) {
+    doubleFailPeekRejected =
+      error.code === 'PERSISTENCE_ERROR' && error.details?.alertId === 'ALT-700'
+  }
+  assert(
+    doubleFailPeekRejected,
+    'peekNextAlert after double failure must throw PERSISTENCE_ERROR with alertId',
+  )
+  assert(
+    JSON.stringify(doubleFailQueue.toArray()) === JSON.stringify(['ALT-700']),
+    'peekNextAlert after double failure must not silently dequeue ALT-700',
+  )
+
+  // 21. createAlert() concorrente na cauda não causa retentativas em peekNextAlert()
+  const tailRepo = createInMemoryAlertRepository()
+  const tailQueue = createTestQueueStub()
+  let tailFindCount = 0
+  let tailFindDeferred = null
+  const tailService = createAlertsService({
+    alertRepository: {
+      save: tailRepo.save,
+      update: tailRepo.update,
+      findAll: tailRepo.findAll,
+      has: tailRepo.has,
+      async findById(id) {
+        tailFindCount += 1
+        if (tailFindCount === 1) {
+          tailFindDeferred = createDeferred()
+          await tailFindDeferred.promise
+        }
+        return tailRepo.findById(id)
+      },
+    },
+    alertQueue: tailQueue,
+    auditWriter: createTestAuditWriter(),
+  })
+  await tailService.createAlert({
+    id: 'ALT-1300',
+    policyCode: 'R01',
+    subjectId: 'PO-1300',
+    title: 'Cabeça estável',
+  })
+
+  const stablePeekPromise = tailService.peekNextAlert()
+  while (!tailFindDeferred) {
+    await new Promise((resolve) => setTimeout(resolve, 1))
+  }
+  await tailService.createAlert({
+    id: 'ALT-1301',
+    policyCode: 'R03',
+    subjectId: 'SUP-1301',
+    title: 'Inserido na cauda durante peekNextAlert',
+  })
+  tailFindDeferred.resolve()
+  const stablePeek = await stablePeekPromise
+  assert(
+    stablePeek?.id === 'ALT-1300' && tailFindCount === 1,
+    'Concurrent createAlert on tail must not cause unnecessary retries in peekNextAlert',
+  )
+
+  // 22. Falha em alertQueue.enqueue após alertRepository.save propaga PERSISTENCE_ERROR com details
+  const enqueueFailRepo = createInMemoryAlertRepository()
+  const enqueueFailService = createAlertsService({
+    alertRepository: enqueueFailRepo,
+    alertQueue: {
+      enqueue() {
+        throw new Error('Queue memory limit')
+      },
+      peek: () => null,
+      dequeue: () => null,
+    },
+    auditWriter: createTestAuditWriter(),
+  })
+  let enqueueFailureCaught = false
+  try {
+    await enqueueFailService.createAlert({
+      id: 'ALT-1400',
+      policyCode: 'R02',
+      subjectId: 'PO-1400',
+      title: 'Falha no enqueue',
+    })
+  } catch (error) {
+    enqueueFailureCaught =
+      error.code === 'PERSISTENCE_ERROR' &&
+      error.details?.alertId === 'ALT-1400' &&
+      error.details?.persisted === true
+  }
+  assert(
+    enqueueFailureCaught,
+    'enqueue failure after save must throw PERSISTENCE_ERROR with alertId and persisted=true',
+  )
+
+  // 23. Entradas inválidas respeitam VALIDATION_ERROR (zero TypeError cru) e evidenceIds: null funciona
+  const invalidCalls = [
+    () => createAlertsService(),
+    () => createAlertsService(null),
+    () =>
+      createAlertsService({
+        alertRepository: { save: async () => ({}) },
+        alertQueue: createTestQueueStub(),
+        auditWriter: createTestAuditWriter(),
+      }),
+  ]
+  for (const call of invalidCalls) {
+    let caughtValidation = false
+    try {
+      call()
+    } catch (error) {
+      caughtValidation = error.code === 'VALIDATION_ERROR'
+    }
+    assert(
+      caughtValidation,
+      'Invalid createAlertsService arguments must throw VALIDATION_ERROR',
+    )
+  }
+
+  const asyncInvalidCalls = [
+    () => alertsService.getAlert(),
+    () => alertsService.getAlert(null),
+    () => alertsService.listAlerts(null),
+    () => alertsService.listAlerts({ filters: { unknownKey: 'x' } }),
+    () => alertsService.listAlerts({ filters: { severity: 123 } }),
+    () => repository.save({ id: '   ', evidenceIds: [] }),
+    () => repository.save({ id: 'ALT-BAD', evidenceIds: 'not-array' }),
+    () => repository.update('ALT-100', null),
+    () => repository.update('ALT-100', { evidenceIds: [123] }),
+  ]
+  for (const call of asyncInvalidCalls) {
+    let caughtValidation = false
+    try {
+      await call()
+    } catch (error) {
+      caughtValidation = error.code === 'VALIDATION_ERROR'
+    }
+    assert(
+      caughtValidation,
+      'Invalid service/repository calls must throw VALIDATION_ERROR without TypeError',
+    )
+  }
+
+  const nullEvidenceAlert = await alertsService.createAlert({
+    id: 'ALT-1500',
+    policyCode: 'R01',
+    subjectId: 'PO-1500',
+    title: 'Alerta com evidenceIds null',
+    evidenceIds: null,
+  })
+  assert(
+    Array.isArray(nullEvidenceAlert.evidenceIds) &&
+      nullEvidenceAlert.evidenceIds.length === 0 &&
+      nullEvidenceAlert.evidenceAvailable === false,
+    'evidenceIds: null must normalize to empty array',
+  )
+
+  // 24. listAlerts({ filters: { severity: 'CRITICAL' } }) normaliza e encontra critical
+  const normalizedSeverityResults = await alertsService.listAlerts({
+    filters: { severity: 'CRITICAL' },
+  })
+  assert(
+    normalizedSeverityResults.some(
+      (item) => item.id === 'ALT-100' && item.severity === 'critical',
+    ),
+    'listAlerts must normalize severity filter case-insensitively',
+  )
 }
 
 await runAlertsCoreTests()
