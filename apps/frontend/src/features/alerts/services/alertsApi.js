@@ -1,4 +1,20 @@
-import { apiClient } from '@/shared/api/apiClient'
+import { ApiError, apiClient } from '@/shared/api/apiClient'
+
+/**
+ * Valida que `alertId` é uma string não vazia antes de montar a URL da API.
+ *
+ * @param {unknown} alertId
+ * @returns {string}
+ */
+function normalizeAlertId(alertId) {
+  if (typeof alertId !== 'string' || alertId.trim().length === 0) {
+    throw new ApiError({
+      code: 'VALIDATION_ERROR',
+      message: 'alertId is required.',
+    })
+  }
+  return alertId.trim()
+}
 
 /**
  * Converte critérios de ordenação da interface para o formato esperado
@@ -63,7 +79,10 @@ export function fetchNextAlert({ signal } = {}) {
  * @returns {Promise<object>}
  */
 export function fetchAlertById(alertId, { signal } = {}) {
-  return apiClient.get(`/alerts/${encodeURIComponent(alertId)}`, { signal })
+  const normalizedId = normalizeAlertId(alertId)
+  return apiClient.get(`/alerts/${encodeURIComponent(normalizedId)}`, {
+    signal,
+  })
 }
 
 /**
@@ -83,8 +102,9 @@ export function submitAlertReview(
   { actorId, decision, justification },
   { signal } = {},
 ) {
+  const normalizedId = normalizeAlertId(alertId)
   return apiClient.post(
-    `/alerts/${encodeURIComponent(alertId)}/reviews`,
+    `/alerts/${encodeURIComponent(normalizedId)}/reviews`,
     { actorId, decision, justification },
     { signal },
   )

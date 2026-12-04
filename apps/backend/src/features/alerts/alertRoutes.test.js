@@ -136,6 +136,14 @@ async function runAlertRoutesTests() {
       'Invalid query must return VALIDATION_ERROR envelope',
     )
 
+    const badSortResponse = await fetch(`${baseUrl}?sort=:desc`)
+    const badSortPayload = await badSortResponse.json()
+    assert(
+      badSortResponse.status === 400 &&
+        badSortPayload.error?.code === 'VALIDATION_ERROR',
+      'Malformed sort query must return 400 VALIDATION_ERROR',
+    )
+
     // 3. GET /api/alerts/next -> 200
     const nextResponse = await fetch(`${baseUrl}/next`)
     const nextPayload = await nextResponse.json()

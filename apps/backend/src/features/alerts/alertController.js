@@ -65,7 +65,14 @@ function parseSortQuery(rawSort) {
     .map((entry) => entry.trim())
     .filter(Boolean)
     .map((entry) => {
-      const [field, direction = 'asc'] = entry.split(':').map((p) => p.trim())
+      const parts = entry.split(':').map((part) => part.trim())
+      if (parts.length > 2 || !parts[0]) {
+        throw createApiError(
+          'VALIDATION_ERROR',
+          `Invalid sort criterion: ${entry}`,
+        )
+      }
+      const [field, direction = 'asc'] = parts
       return { field, direction }
     })
 }
