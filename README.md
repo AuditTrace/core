@@ -104,6 +104,7 @@ npm run dev:backend
 ## Registro de IA e decisões
 
 - Apoio inicial de IA utilizado para ideação, consolidação de escopo e design preliminar, sujeito à revisão, validação técnica e adaptação contínua pela equipe durante a implementação.
+- Uso de IA na reformulação do App Shell para comparar os mockups com o layout, implementar a navegação compartilhada e registrar as aplicações previstas da Trace.
 
 ## Contribuidores
 

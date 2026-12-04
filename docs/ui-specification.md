@@ -1,11 +1,11 @@
 # Especificação de interface — AuditTrace
 
-**Status:** orientação funcional e de interação para futura implementação. Não define o Design System visual definitivo e não altera contratos, estados ou regras. Os contratos de referência são [api-contracts.md](./api-contracts.md), [module-contracts.md](./module-contracts.md) e [data-model.md](./data-model.md). As telas operacionais atuais são placeholders.
+**Status** · O App Shell segue o mockup aprovado. A especificação dos módulos orienta a implementação futura e os contratos de referência estão em [api-contracts.md](./api-contracts.md), [module-contracts.md](./module-contracts.md) e [data-model.md](./data-model.md). As telas operacionais atuais são placeholders.
 
 ## Princípios de interface
 
 - Textos, navegação, datas e feedback em português brasileiro.
-- Tema claro inicialmente; esta especificação não escolhe paleta, tipografia, escala visual ou tokens finais.
+- Tema claro com os tokens de identidade do AuditTrace. O App Shell usa a paleta índigo, ciano e verde-lima do guia de marca.
 - Desktop-first e adaptável ao mobile, preservando acesso às funções principais em telas estreitas.
 - Linguagem adequada a um projeto acadêmico de apoio à decisão. Não apresentar o produto como ERP, certificação oficial, autenticação ou autorização real.
 - A interface consome a API Express; não se conecta diretamente ao Supabase.
@@ -20,12 +20,30 @@
 
 ### App Shell operacional
 
-- **Sidebar:** navegação agrupada em Principal, Gestão de Compras e Governança e Riscos, conforme [information-architecture.md](./information-architecture.md).
-- **Header:** nome/identidade do produto, contexto da área e menu para trocar o usuário simulado.
-- **Breadcrumbs:** mostram a localização e, nas páginas de detalhe, a hierarquia da entidade quando houver nomes disponíveis.
-- **Conteúdo:** título da página, abas internas, filtros da consulta, ações disponíveis por contrato e conteúdo correspondente.
+- O header branco ocupa a largura da aplicação. À esquerda ficam o controle de navegação e a assinatura do AuditTrace, com o subtítulo “Procurement Risk & Compliance” a partir de `md`. À direita ficam notificações e o menu de identidade simulada.
+- A sidebar usa gradiente índigo, um anel verde-lima à esquerda e um disco translúcido ciano à direita. Os arcos se sobrepõem no rodapé, com geometria adaptada ao modo recolhido. A composição segue o mockup aprovado sem o ponto verde isolado.
+- Mercado Eletrônico identifica a organização do cenário acadêmico sob o rótulo “Ambiente de demonstração”. O bloco usa as iniciais ME como placeholder textual até obter um arquivo oficial verificável para esse uso. O cenário é fictício e independente da empresa.
+- A navegação mantém os grupos definidos na [arquitetura de informação](./information-architecture.md). O item ativo tem fundo translúcido e ícone verde-lima. No modo recolhido, os ícones e as iniciais ficam centralizados e os links têm tooltips.
+- Os breadcrumbs ficam no início do conteúdo e indicam a página atual. Páginas de detalhe poderão refletir a hierarquia da entidade quando houver nomes disponíveis.
 
-Em mobile, a sidebar deve recolher para um padrão navegável por teclado e tecnologia assistiva; o menu de identidade permanece alcançável sem ocupar a área principal. Os rótulos e destinos são os mesmos do desktop.
+Em telas abaixo de `lg`, o controle do header abre a navegação expandida em um `Sheet`, com os mesmos rótulos e destinos do desktop. A área de links tem rolagem própria. Em telas de até `42rem` de altura, os arcos ficam mais discretos para preservar a legibilidade dos links durante a rolagem. Os controles exibem foco por teclado e as transições respeitam a preferência por movimento reduzido.
+
+### Trace
+
+O painel aprovado usa a variante com pontas da ficha refinada. O PNG frontal com transparência disponível é da variante arredondada. A ilustração do popover fica pendente até existir uma pose avulsa coerente com o painel.
+
+Quando as poses estiverem disponíveis, usar um componente compartilhado de apresentação que receba a pose, a mensagem e uma ação opcional de cada tela. Imagens decorativas usam texto alternativo vazio. A tela que chama o componente fornece o contexto, o texto e a navegação a partir dos dados e destinos que já expõe.
+
+| Contexto            | Pose individual pendente                     | Uso previsto                                                            |
+| ------------------- | -------------------------------------------- | ----------------------------------------------------------------------- |
+| Notificações        | Sorrindo e sinalizando atenção               | Ilustração pequena ao lado do resumo de alertas disponíveis no popover. |
+| Estados vazios      | Investigando com lupa                        | Acompanhar a mensagem sobre a consulta ou os filtros atuais.            |
+| Banner do Dashboard | Saudação, com uma asa levantada              | Apresentar a visão geral quando o dashboard estiver integrado.          |
+| Página 404          | Expressão curiosa, com ponto de interrogação | Acompanhar a orientação de retorno à visão geral.                       |
+| Landing             | Pose frontal ou saudação                     | Apresentar a mascote na introdução do projeto.                          |
+| Página de acesso    | Pose acolhedora de orientação                | Acompanhar a seleção de identidade demonstrativa.                       |
+
+As poses de landing e acesso são propostas para essas páginas. As referências permanecem em `references/`, fora do Git. A aplicação incluirá apenas os arquivos individuais usados em tela.
 
 ## Estado de navegação na URL
 
@@ -131,7 +149,7 @@ Para cada consulta ou ação, prever estados de carregamento, vazio, erro e suce
 
 ## Identidade demonstrativa e papéis
 
-O header exibe o ator simulado selecionado e oferece a troca para outro usuário retornado pelo backend. A UI pode usar o papel demonstrativo para sugerir atalhos contextuais, conforme a decisão de produto, mas não deve ocultar ações como controle de autorização nem alegar que um ator está autenticado.
+O header exibe e permite trocar o ator simulado da lista local. A consulta de atores ao backend é planejada. A UI pode usar o papel demonstrativo para sugerir atalhos contextuais, conforme a decisão de produto, mas não deve ocultar ações como controle de autorização nem alegar que um ator está autenticado.
 
 A representação técnica de `role` versus `roles`, o conjunto de papéis, os nomes exibidos e a persistência da escolha precisam de alinhamento. Qualquer ação continua submetida ao backend e às regras de domínio; a seleção de usuário não substitui validação de R01/R02.
 
