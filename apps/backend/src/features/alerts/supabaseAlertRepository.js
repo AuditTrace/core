@@ -20,16 +20,27 @@ const DOMAIN_STATUS_BY_DB = Object.freeze({
   reviewed: 'Reviewed',
 })
 
+const DEFAULT_PAGE_SIZE = 1000
+
 /**
- * Decisões aceitas diretamente pela constraint `alerts_decision_check` do banco.
- * Alinhamento do vocabulário com `alertService` (PR #18) e UI (PR #27) segue pendente.
+ * Mapeamento bidirecional centralizado entre decisões do domínio (`alertService` / UI)
+ * e os valores aceitos pela constraint `alerts_decision_check` em `database/schema.sql`.
  */
-const VALID_DB_DECISIONS = new Set([
-  'acknowledged',
-  'escalated',
-  'resolved',
-  'dismissed',
-])
+const DB_DECISION_BY_DOMAIN = Object.freeze({
+  approved: 'resolved',
+  rejected: 'dismissed',
+  acknowledged: 'acknowledged',
+  escalated: 'escalated',
+  resolved: 'resolved',
+  dismissed: 'dismissed',
+})
+
+const DOMAIN_DECISION_BY_DB = Object.freeze({
+  resolved: 'approved',
+  dismissed: 'rejected',
+  acknowledged: 'acknowledged',
+  escalated: 'escalated',
+})
 
 const ALLOWED_FILTER_KEYS = new Set([
   'policyCode',
@@ -125,13 +136,23 @@ function toDbDecision(decision) {
     )
   }
   const normalized = decision.trim().toLowerCase()
-  if (!VALID_DB_DECISIONS.has(normalized)) {
+  if (!Object.hasOwn(DB_DECISION_BY_DOMAIN, normalized)) {
     throw createDomainError(
       'VALIDATION_ERROR',
       `Invalid alert decision: ${decision}`,
     )
   }
-  return normalized
+  return DB_DECISION_BY_DOMAIN[normalized]
+}
+
+function toDomainDecision(dbDecision) {
+  if (
+    typeof dbDecision === 'string' &&
+    Object.hasOwn(DOMAIN_DECISION_BY_DB, dbDecision)
+  ) {
+    return DOMAIN_DECISION_BY_DB[dbDecision]
+  }
+  return dbDecision ?? null
 }
 
 function mapSupabaseError(dbError, fallbackMessage) {
@@ -206,7 +227,7 @@ function mapRowToDomain(row) {
     evidenceAvailable:
       Boolean(row.evidence_available) || evidenceIds.length > 0,
     status: toDomainStatus(row.status),
-    decision: row.decision ?? null,
+    decision: toDomainDecision(row.decision),
     decisionJustification: row.decision_justification ?? null,
     reviewedBy: row.reviewed_by ?? null,
     reviewedAt: row.reviewed_at ?? null,
@@ -262,14 +283,17 @@ function validateAndNormalizeFilters(filters) {
  * contrato em inglês (`camelCase`) do domínio, sem fallback silencioso para mock.
  *
  * Nota sobre `public.evidence`: o vínculo de evidências pertence à entidade própria
- * `evidence` (`docs/data-model.md`); `save()` não grava linhas em `public.evidence`
- * e retorna `evidenceIds: []` até que registros de evidência sejam vinculados.
+ * `evidence` (`docs/data-model.md`, via FK `evidence.alert_id`); `save()` não grava
+ * linhas em `public.evidence` e persiste `evidence_available: false`, retornando
+ * `evidenceIds: []` e `evidenceAvailable: false` até que evidências sejam vinculadas
+ * em etapa posterior.
  *
  * Complexidade Big O:
  * - save / update / findById / has: O(log N) busca indexada B-tree em PostgreSQL + O(k) evidências
- * - findAll / listPendingForFifo:   O(n + E) sobre os resultados lidos (n = alertas, E = evidências)
+ * - findAll / listPendingForFifo:   O(n + E) paginado em lotes de `pageSize` (padrão 1000)
+ * - rehydrateQueue:                 O(n) paginado apenas sobre IDs pendentes (execução única na inicialização)
  *
- * @param {{ getClient?: () => import('@supabase/supabase-js').SupabaseClient }} [options]
+ * @param {{ getClient?: () => import('@supabase/supabase-js').SupabaseClient, pageSize?: number }} [options]
  */
 export function createSupabaseAlertRepository(options = {}) {
   if (
@@ -282,22 +306,58 @@ export function createSupabaseAlertRepository(options = {}) {
     )
   }
 
-  const { getClient = getSupabaseClient } = options
+  const { getClient = getSupabaseClient, pageSize = DEFAULT_PAGE_SIZE } =
+    options
   if (typeof getClient !== 'function') {
     throw createDomainError(
       'VALIDATION_ERROR',
       'getClient option must be a function',
     )
   }
+  if (!Number.isInteger(pageSize) || pageSize <= 0) {
+    throw createDomainError(
+      'VALIDATION_ERROR',
+      'pageSize option must be a positive integer',
+    )
+  }
 
-  let rehydrationEpoch = 0
-  let activeRehydrations = 0
-  let createdDuringRehydration = []
+  let isRehydrating = false
+
+  /**
+   * Percorre todas as páginas de uma consulta ordenada deterministicamente via `.range()`,
+   * evitando o limite padrão de 1000 registros do Supabase/PostgREST.
+   *
+   * @param {() => any} buildQuery
+   * @param {string} fallbackMessage
+   * @returns {Promise<object[]>}
+   */
+  async function fetchAllPages(buildQuery, fallbackMessage) {
+    const allRows = []
+    let from = 0
+
+    while (true) {
+      const to = from + pageSize - 1
+      const { data } = await executeQuery(
+        () => buildQuery().range(from, to),
+        fallbackMessage,
+      )
+      const rows = Array.isArray(data) ? data : []
+      allRows.push(...rows)
+
+      if (rows.length < pageSize) {
+        break
+      }
+      from += pageSize
+    }
+
+    return allRows
+  }
 
   /**
    * Persiste um novo alerta em `public.alerts`.
-   * Não grava em `public.evidence` (responsabilidade da entidade `evidence`),
-   * retornando `evidenceIds: []` em alinhamento com o que foi persistido.
+   * Não grava nem confirma associação em `public.evidence` (etapa posterior da
+   * entidade `evidence`), persistindo `evidence_available: false` e retornando
+   * `evidenceIds: []` e `evidenceAvailable: false`.
    *
    * @param {object} alert
    * @returns {Promise<object>}
@@ -351,7 +411,7 @@ export function createSupabaseAlertRepository(options = {}) {
       subject_name: subjectName,
       title,
       description,
-      evidence_available: Boolean(alert.evidenceAvailable),
+      evidence_available: false,
       severity,
       status,
       decision,
@@ -370,10 +430,6 @@ export function createSupabaseAlertRepository(options = {}) {
         'PERSISTENCE_ERROR',
         'Failed to insert alert into Supabase.',
       )
-    }
-
-    if (activeRehydrations > 0 && status !== 'reviewed') {
-      createdDuringRehydration.push(data.id)
     }
 
     return mapRowToDomain({ ...data, evidence: [] })
@@ -526,7 +582,7 @@ export function createSupabaseAlertRepository(options = {}) {
     const normalizedFilters = validateAndNormalizeFilters(filters)
     const client = getClient()
 
-    const { data } = await executeQuery(() => {
+    const rows = await fetchAllPages(() => {
       let query = client
         .from('alerts')
         .select('*, evidence(id)')
@@ -551,18 +607,18 @@ export function createSupabaseAlertRepository(options = {}) {
       return query
     }, 'Failed to list alerts from Supabase.')
 
-    return (data ?? []).map(mapRowToDomain)
+    return rows.map(mapRowToDomain)
   }
 
   /**
    * Carrega os alertas pendentes (`status <> 'reviewed'`) em ordem determinística
-   * (`queue_position ASC`, índice `alerts_fifo_pending_idx`).
+   * (`queue_position ASC`, índice `alerts_fifo_pending_idx`), paginando via `.range()`.
    *
    * @returns {Promise<object[]>}
    */
   async function listPendingForFifo() {
     const client = getClient()
-    const { data } = await executeQuery(
+    const rows = await fetchAllPages(
       () =>
         client
           .from('alerts')
@@ -572,13 +628,15 @@ export function createSupabaseAlertRepository(options = {}) {
       'Failed to load pending alerts for FIFO rehydration.',
     )
 
-    return (data ?? []).map(mapRowToDomain)
+    return rows.map(mapRowToDomain)
   }
 
   /**
    * Reidrata uma instância de `alertQueue` em memória com os IDs pendentes
-   * persistidos em ordem determinística (`queue_position ASC`), consultando
-   * apenas `id` de `public.alerts` e protegendo contra concorrência com `save()`.
+   * persistidos em ordem determinística (`queue_position ASC`).
+   * Deve ser executada apenas na inicialização do serviço, antes de expor as rotas
+   * de Alertas, para não concorrer com criação, revisão ou rollback em execução.
+   * Acumula todos os IDs paginados em memória antes de limpar e reconstruir a fila.
    *
    * @param {{ clear: () => void, enqueue: (value: string) => number }} alertQueue
    * @returns {Promise<string[]>} IDs enfileirados em ordem FIFO.
@@ -595,16 +653,17 @@ export function createSupabaseAlertRepository(options = {}) {
       )
     }
 
-    rehydrationEpoch += 1
-    const myEpoch = rehydrationEpoch
-    activeRehydrations += 1
-    if (activeRehydrations === 1) {
-      createdDuringRehydration = []
+    if (isRehydrating) {
+      throw createDomainError(
+        'CONFLICT',
+        'Queue rehydration is already in progress',
+      )
     }
 
+    isRehydrating = true
     try {
       const client = getClient()
-      const { data } = await executeQuery(
+      const rows = await fetchAllPages(
         () =>
           client
             .from('alerts')
@@ -614,38 +673,23 @@ export function createSupabaseAlertRepository(options = {}) {
         'Failed to load pending alert IDs for FIFO rehydration.',
       )
 
-      // Descarta snapshots de reidratações antigas que terminarem fora de ordem.
-      if (myEpoch !== rehydrationEpoch) {
-        return []
-      }
-
-      alertQueue.clear()
-
       const enqueuedSet = new Set()
       const rehydratedIds = []
-
-      for (const row of data ?? []) {
+      for (const row of rows) {
         if (typeof row?.id === 'string' && !enqueuedSet.has(row.id)) {
-          alertQueue.enqueue(row.id)
           enqueuedSet.add(row.id)
           rehydratedIds.push(row.id)
         }
       }
 
-      for (const concurrentId of createdDuringRehydration) {
-        if (!enqueuedSet.has(concurrentId)) {
-          alertQueue.enqueue(concurrentId)
-          enqueuedSet.add(concurrentId)
-          rehydratedIds.push(concurrentId)
-        }
+      alertQueue.clear()
+      for (const id of rehydratedIds) {
+        alertQueue.enqueue(id)
       }
 
       return rehydratedIds
     } finally {
-      activeRehydrations -= 1
-      if (activeRehydrations === 0) {
-        createdDuringRehydration = []
-      }
+      isRehydrating = false
     }
   }
 
