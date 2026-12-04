@@ -9,32 +9,37 @@ const SAFE_DOMAIN_ERROR_CODES = new Set([
   'SELF_APPROVAL_FORBIDDEN',
 ])
 
+const SERVER_ERROR_CODES = new Set([
+  'PERSISTENCE_ERROR',
+  'INTERNAL_ERROR',
+  'SUPABASE_UNAVAILABLE',
+])
+
 /**
- * Converte erros de domínio para erros HTTP padronizados de `apiResponses.js`,
- * preservando mensagens apenas de erros de domínio esperados e ocultando
- * detalhes internos em erros 500/503.
+ * Converte erros de domínio para erros HTTP padronizados de `apiResponses.js`.
+ * Sanitiza qualquer erro 5xx (ou códigos `PERSISTENCE_ERROR`, `INTERNAL_ERROR`,
+ * `SUPABASE_UNAVAILABLE`) antes de checar `expose`, garantindo mensagem genérica
+ * e ausência de `details` sensíveis; preserva mensagens apenas para erros 4xx esperados.
  *
  * @param {unknown} error
  * @returns {Error}
  */
 function mapDomainError(error) {
-  if (error?.expose === true && Number.isInteger(error.statusCode)) {
-    return error
-  }
+  const code = typeof error?.code === 'string' ? error.code : null
+  const statusCode = error?.statusCode ?? error?.status
 
-  if (typeof error?.code === 'string') {
-    if (SAFE_DOMAIN_ERROR_CODES.has(error.code)) {
-      return createApiError(error.code, error.message)
-    }
-
-    if (error.code === 'SUPABASE_UNAVAILABLE') {
+  if (
+    (Number.isInteger(statusCode) && statusCode >= 500) ||
+    (code && SERVER_ERROR_CODES.has(code))
+  ) {
+    if (code === 'SUPABASE_UNAVAILABLE') {
       return createApiError(
         'SUPABASE_UNAVAILABLE',
         'Service temporarily unavailable.',
       )
     }
 
-    if (error.code === 'PERSISTENCE_ERROR') {
+    if (code === 'PERSISTENCE_ERROR') {
       return createApiError(
         'PERSISTENCE_ERROR',
         'Unable to process persistence operation.',
@@ -44,7 +49,15 @@ function mapDomainError(error) {
     return createApiError('INTERNAL_ERROR', 'Internal server error.')
   }
 
-  return error
+  if (error?.expose === true && Number.isInteger(error.statusCode)) {
+    return error
+  }
+
+  if (code && SAFE_DOMAIN_ERROR_CODES.has(code)) {
+    return createApiError(code, error.message)
+  }
+
+  return createApiError('INTERNAL_ERROR', 'Internal server error.')
 }
 
 /**
@@ -107,6 +120,12 @@ function parseSortQuery(rawSort) {
 
 /**
  * Extrai filtros e ordenação visual da query HTTP sem alterar a fila FIFO.
+ *
+ * Sintaxe aceita na query string:
+ * - Filtros múltiplos (repetição de parâmetro): `?policyCode=R01&policyCode=R02`,
+ *   `?severity=critical&severity=high`, `?status=Open&status=Under%20review`
+ * - Ordenação multicritério: `?sort=campo:asc|desc,campo2:asc|desc`
+ *   (ex.: `?sort=severity:desc,createdAt:asc`)
  *
  * @param {Record<string, unknown>} query
  * @returns {{ filters?: object, sort?: Array<{ field: string, direction: string }> }}

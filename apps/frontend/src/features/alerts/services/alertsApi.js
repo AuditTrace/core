@@ -37,6 +37,11 @@ function serializeSort(sort) {
  * Lista alertas via API Express aplicando filtros e ordenação visual
  * (não altera a ordem operacional da fila FIFO no backend).
  *
+ * Filtros múltiplos (`policyCode`, `severity`, `status`) aceitam string única
+ * ou array de strings (serializado como parâmetros repetidos na query string).
+ * Ordenação (`sort`) aceita array de `{ field, direction }`, serializado como
+ * `campo:asc|desc,campo2:asc|desc` (ex.: `severity:desc,createdAt:asc`).
+ *
  * @param {{
  *   filters?: {
  *     policyCode?: string | string[],
