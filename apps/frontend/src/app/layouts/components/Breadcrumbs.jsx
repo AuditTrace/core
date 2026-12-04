@@ -5,7 +5,9 @@ import { cn } from '@/lib/utils'
 
 function Breadcrumbs({ className }) {
   const { pathname } = useLocation()
-  const { groupLabel, label } = getRouteInfo(pathname)
+  const { groupLabel, label, to } = getRouteInfo(pathname)
+
+  if (!to) return null
 
   return (
     <nav aria-label="Trilha de navegação" className={cn('min-w-0', className)}>
