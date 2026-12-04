@@ -82,20 +82,16 @@ function clearTabPointerFocus(event) {
   delete event.currentTarget.dataset.pointerFocus
 }
 
-function DashboardError() {
+function DashboardError({ onRetry }) {
   return (
     <div role="alert">
       <EmptyState
         icon={FileSearch}
         title="Não foi possível carregar o panorama"
-        description="Tente recarregar a página. Nenhum dado demonstrativo foi usado como substituto de uma consulta com erro."
+        description="Tente carregar os dados do Dashboard novamente."
         action={
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => window.location.reload()}
-          >
-            Recarregar página
+          <Button type="button" variant="outline" onClick={onRetry}>
+            Tentar novamente
           </Button>
         }
       />
@@ -142,28 +138,44 @@ function DashboardPage() {
   const actor =
     demoActors.find(({ id }) => id === selectedActorId) ?? demoActors[0]
   const shortcuts = getShortcuts(actor.role)
-  const [dashboardData, setDashboardData] = useState(null)
-  const [hasError, setHasError] = useState(false)
+  const [dashboardRequest, setDashboardRequest] = useState({
+    status: 'loading',
+  })
+  const { status, data: dashboardData } = dashboardRequest
   const summary = useMemo(
     () => (dashboardData ? summarizeDashboard(dashboardData) : null),
     [dashboardData],
   )
 
   useEffect(() => {
+    if (status !== 'loading') return
+
     let isCurrent = true
 
-    getDashboardSummary()
-      .then((data) => {
-        if (isCurrent) setDashboardData(data)
-      })
-      .catch(() => {
-        if (isCurrent) setHasError(true)
-      })
+    async function loadDashboard() {
+      try {
+        const data = await getDashboardSummary()
+        if (isCurrent) setDashboardRequest({ status: 'success', data })
+      } catch {
+        if (isCurrent) setDashboardRequest({ status: 'error' })
+      }
+    }
+
+    // Let Strict Mode clean up the first effect before starting the request.
+    queueMicrotask(() => {
+      if (isCurrent) loadDashboard()
+    })
 
     return () => {
       isCurrent = false
     }
-  }, [])
+  }, [status])
+
+  function handleRetry() {
+    setDashboardRequest((request) =>
+      request.status === 'error' ? { status: 'loading' } : request,
+    )
+  }
 
   function handleTabChange(value) {
     const nextSearchParams = new URLSearchParams(searchParams)
@@ -209,8 +221,8 @@ function DashboardPage() {
         </TabsList>
 
         <div className="pt-5">
-          {hasError ? (
-            <DashboardError />
+          {status === 'error' ? (
+            <DashboardError onRetry={handleRetry} />
           ) : !summary ? (
             <div
               role="status"
