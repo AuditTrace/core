@@ -158,7 +158,19 @@ export function createAlertsService({
   }
 
   let sequence = 0
+  let stateVersion = 0
   const reviewingAlertIds = new Set()
+  /** @type {Map<string, object>} */
+  const pendingReviewSnapshots = new Map()
+
+  function cloneAlertSnapshot(alert) {
+    return {
+      ...alert,
+      evidenceIds: Array.isArray(alert.evidenceIds)
+        ? [...alert.evidenceIds]
+        : [],
+    }
+  }
 
   async function nextAlertId() {
     let candidate
@@ -176,9 +188,9 @@ export function createAlertsService({
    * Avança a cabeça da fila FIFO caso contenha alertas já revisados
    * (suporta revisão fora da cabeça sem perder a ordem dos pendentes).
    *
-   * Revalida `alertQueue.peek() === nextId` após o `await` para evitar que
-   * chamadas simultâneas desenfileirem o próximo item pendente, e nunca remove
-   * um alerta cuja revisão ainda está em andamento (`reviewingAlertIds`).
+   * Utiliza `stateVersion` e `pendingReviewSnapshots` para descartar leituras
+   * obsoletas após `await` e impedir que revisões em andamento sejam expostas
+   * ou removam itens da fila antes da confirmação da auditoria.
    *
    * Complexidade Big O: O(m * (T_findById + 1)) no pior caso ao saltar m alertas
    * já revisados na frente da fila, onde T_findById = O(1 + k) no repositório em
@@ -188,26 +200,33 @@ export function createAlertsService({
    */
   async function peekNextAlert() {
     while (true) {
+      const observedVersion = stateVersion
       const nextId = alertQueue.peek()
       if (!nextId) {
         return null
       }
 
+      if (pendingReviewSnapshots.has(nextId)) {
+        return cloneAlertSnapshot(pendingReviewSnapshots.get(nextId))
+      }
+
       const alert = await alertRepository.findById(nextId)
 
-      // Impede remoção prematura da FIFO enquanto a revisão/auditoria está em andamento.
-      if (reviewingAlertIds.has(nextId)) {
-        return alert
+      if (pendingReviewSnapshots.has(nextId)) {
+        return cloneAlertSnapshot(pendingReviewSnapshots.get(nextId))
+      }
+
+      // Descarta leitura obsoleta caso a FIFO ou alguma revisão tenha mudado no await.
+      if (observedVersion !== stateVersion || alertQueue.peek() !== nextId) {
+        continue
       }
 
       if (alert && alert.status !== ALERT_STATUSES.REVIEWED) {
         return alert
       }
 
-      // Revalida a cabeça após o await para evitar dupla remoção em chamadas concorrentes.
-      if (alertQueue.peek() === nextId) {
-        alertQueue.dequeue()
-      }
+      alertQueue.dequeue()
+      stateVersion += 1
     }
   }
 
@@ -277,6 +296,7 @@ export function createAlertsService({
 
     // Atualiza a fila em memória somente após a persistência confirmar.
     alertQueue.enqueue(persisted.id)
+    stateVersion += 1
 
     return persisted
   }
@@ -359,6 +379,13 @@ export function createAlertsService({
         )
       }
 
+      // Mantém o estado anterior visível às consultas até confirmar update e auditoria.
+      pendingReviewSnapshots.set(
+        normalizedAlertId,
+        cloneAlertSnapshot(existing),
+      )
+      stateVersion += 1
+
       const persisted = await alertRepository.update(normalizedAlertId, {
         status: ALERT_STATUSES.REVIEWED,
         decision: normalizedDecision,
@@ -392,7 +419,9 @@ export function createAlertsService({
             reviewedBy: existing.reviewedBy,
             reviewedAt: existing.reviewedAt,
           })
+          stateVersion += 1
         } catch (rollbackError) {
+          stateVersion += 1
           const combinedError = createDomainError(
             auditError?.code || 'PERSISTENCE_ERROR',
             auditError?.message ||
@@ -404,16 +433,19 @@ export function createAlertsService({
         throw auditError
       }
 
-      // Atualiza a fila FIFO em memória somente após todas as gravações confirmarem.
+      // Confirma visibilidade do novo estado e atualiza a FIFO após gravações confirmadas.
+      pendingReviewSnapshots.delete(normalizedAlertId)
       if (alertQueue.peek() === persisted.id) {
         alertQueue.dequeue()
       }
+      stateVersion += 1
 
       return {
         alert: persisted,
         auditEvent,
       }
     } finally {
+      pendingReviewSnapshots.delete(normalizedAlertId)
       reviewingAlertIds.delete(normalizedAlertId)
     }
   }
@@ -429,7 +461,12 @@ export function createAlertsService({
       throw createDomainError('VALIDATION_ERROR', 'alertId is required')
     }
 
-    const alert = await alertRepository.findById(alertId.trim())
+    const normalizedId = alertId.trim()
+    if (pendingReviewSnapshots.has(normalizedId)) {
+      return cloneAlertSnapshot(pendingReviewSnapshots.get(normalizedId))
+    }
+
+    const alert = await alertRepository.findById(normalizedId)
     if (!alert) {
       throw createDomainError('NOT_FOUND', `Alert not found: ${alertId}`)
     }
@@ -438,7 +475,7 @@ export function createAlertsService({
 
   /**
    * Lista alertas aplicando filtros opcionais conforme `docs/module-contracts.md`.
-   * Leituras e filtros não alteram a ordem da fila FIFO.
+   * Leituras e filtros não alteram a ordem da fila FIFO nem expõem revisões não confirmadas.
    *
    * @param {{ filters?: object }} [params]
    * @returns {Promise<object[]>}
@@ -454,7 +491,36 @@ export function createAlertsService({
       )
     }
 
-    return alertRepository.findAll({ filters })
+    if (pendingReviewSnapshots.size === 0) {
+      return alertRepository.findAll({ filters })
+    }
+
+    const all = await alertRepository.findAll()
+    const consistent = all.map((item) =>
+      pendingReviewSnapshots.has(item.id)
+        ? cloneAlertSnapshot(pendingReviewSnapshots.get(item.id))
+        : item,
+    )
+
+    if (!filters) {
+      return consistent
+    }
+
+    return consistent.filter((alert) => {
+      if (filters.policyCode && alert.policyCode !== filters.policyCode) {
+        return false
+      }
+      if (filters.severity && alert.severity !== filters.severity) {
+        return false
+      }
+      if (filters.status && alert.status !== filters.status) {
+        return false
+      }
+      if (filters.subjectId && alert.subjectId !== filters.subjectId) {
+        return false
+      }
+      return true
+    })
   }
 
   return {
