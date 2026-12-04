@@ -30,20 +30,19 @@ Em telas abaixo de `lg`, o controle do header abre a navegação expandida em um
 
 ### Trace
 
-O painel aprovado usa a variante com pontas da ficha refinada. O PNG frontal com transparência disponível é da variante arredondada. A ilustração do popover fica pendente até existir uma pose avulsa coerente com o painel.
+A biblioteca v1 reúne cinco SVGs em `apps/frontend/src/assets/trace/`. A versão confusa usa a composição personalizada para o erro 404. A versão comemorando usa a composição personalizada com dois grupos de brilhos.
 
-Quando as poses estiverem disponíveis, usar um componente compartilhado de apresentação que receba a pose, a mensagem e uma ação opcional de cada tela. Imagens decorativas usam texto alternativo vazio. A tela que chama o componente fornece o contexto, o texto e a navegação a partir dos dados e destinos que já expõe.
+| Variante de `TraceMascot` | SVG                          | Uso nesta etapa                                                                             |
+| ------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------- |
+| `neutral`                 | `neutra.svg`                 | Disponível na biblioteca de variantes.                                                      |
+| `wave`                    | `acenando-olhos-abertos.svg` | Disponível para uso futuro.                                                                 |
+| `happyWave`               | `acenando-feliz.svg`         | Mini-banner de boas-vindas no popover, com contagem dinâmica, e ilustração do estado vazio. |
+| `confused`                | `confusa-404.svg`            | Página 404, ao lado da mensagem e do link de retorno à visão geral.                         |
+| `celebrating`             | `comemorando.svg`            | Disponível para uso futuro.                                                                 |
 
-| Contexto            | Pose individual pendente                     | Uso previsto                                                            |
-| ------------------- | -------------------------------------------- | ----------------------------------------------------------------------- |
-| Notificações        | Sorrindo e sinalizando atenção               | Ilustração pequena ao lado do resumo de alertas disponíveis no popover. |
-| Estados vazios      | Investigando com lupa                        | Acompanhar a mensagem sobre a consulta ou os filtros atuais.            |
-| Banner do Dashboard | Saudação, com uma asa levantada              | Apresentar a visão geral quando o dashboard estiver integrado.          |
-| Página 404          | Expressão curiosa, com ponto de interrogação | Acompanhar a orientação de retorno à visão geral.                       |
-| Landing             | Pose frontal ou saudação                     | Apresentar a mascote na introdução do projeto.                          |
-| Página de acesso    | Pose acolhedora de orientação                | Acompanhar a seleção de identidade demonstrativa.                       |
+`TraceMascot` centraliza os arquivos e aceita `variant`, `size` (número em pixels ou valor CSS), `className` e `alt`. Use `alt=""` para ilustrações que acompanham texto descritivo, como a 404 e o popover. Forneça um texto alternativo contextual quando a imagem tiver significado próprio. `EmptyState` permite escolher a mascote via `mascotVariant` e aceita `mascotAlt`. Sem uma variante, ele exibe o ícone original.
 
-As poses de landing e acesso são propostas para essas páginas. As referências permanecem em `references/`, fora do Git. A aplicação incluirá apenas os arquivos individuais usados em tela.
+O Dashboard nesta branch é um placeholder. O uso de uma saudação fica para quando a visão geral estiver implementada. As poses com lupa, notebook, checklist, caderno e caneta e sinal de atenção ficam no arquivo experimental. Asas flexionadas e os refinamentos da lupa e da prancheta ficam para uma etapa futura. O Studio, a prancha, os JSONs e os rasters permanecem em `references/`, fora da aplicação e do Git.
 
 ## Estado de navegação na URL
 

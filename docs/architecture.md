@@ -77,7 +77,7 @@ Um fluxo simples pode usar menos camadas. Não criar cinco arquivos por feature 
 
 `app/layouts/SharedLayout` reúne o header global, a navegação lateral e a área de conteúdo com breadcrumbs e `Outlet`. Desktop e `Sheet` mobile renderizam os mesmos grupos e links de `navigation.js`. A preferência de largura no desktop usa a chave existente no `localStorage`. A abertura do `Sheet` é estado local e independe dessa preferência.
 
-O menu de identidade continua usando a store de atores simulados, e o popover de notificações lê os resumos demonstrativos existentes. O layout mantém esses controles no header e as páginas sob suas rotas atuais. A integração futura da Trace será de apresentação, com contexto fornecido pela tela que a utilizar. As poses e aplicações previstas estão na [especificação de interface](./ui-specification.md#trace).
+O menu de identidade continua usando a store de atores simulados, e o popover de notificações lê os resumos demonstrativos existentes. O layout mantém esses controles no header e as páginas sob suas rotas atuais. `shared/components/TraceMascot` centraliza as cinco variantes SVG e é usado no popover e na página 404. Cada tela fornece o texto, a navegação e o contexto de acessibilidade. A biblioteca e os usos estão na [especificação de interface](./ui-specification.md#trace).
 
 ### Contratos internos e dependências
 
