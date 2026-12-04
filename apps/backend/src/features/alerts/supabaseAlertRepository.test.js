@@ -61,6 +61,8 @@ function createFakeSupabaseClient({
       inFilters: [],
       orderField: null,
       orderAsc: true,
+      rangeFrom: null,
+      rangeTo: null,
     }
 
     async function execute() {
@@ -136,6 +138,13 @@ function createFakeSupabaseClient({
         rows = rows.map(attachEvidence)
       }
 
+      if (state.rangeFrom !== null && state.rangeTo !== null) {
+        rows = rows.slice(state.rangeFrom, state.rangeTo + 1)
+      } else {
+        // Simula o limite padrão de 1000 linhas do Supabase/PostgREST sem .range()
+        rows = rows.slice(0, 1000)
+      }
+
       return { data: rows, error: null }
     }
 
@@ -171,6 +180,11 @@ function createFakeSupabaseClient({
         state.orderAsc = ascending
         return builder
       },
+      range(from, to) {
+        state.rangeFrom = from
+        state.rangeTo = to
+        return builder
+      },
       async single() {
         const result = await execute()
         if (result.error) return result
@@ -195,7 +209,12 @@ function createFakeSupabaseClient({
     return builder
   }
 
-  return { from }
+  return {
+    from,
+    getRawAlert(id) {
+      return alerts.find((row) => row.id === id) ?? null
+    },
+  }
 }
 
 async function runSupabaseAlertRepositoryTests() {
@@ -339,7 +358,7 @@ async function runSupabaseAlertRepositoryTests() {
     'findById must return null when alert does not exist',
   )
 
-  // 3. save() valida obrigatórios, normaliza severity, não ecoa evidenceIds e exige reviewedBy/At
+  // 3. save() valida obrigatórios, normaliza severity, não confirma evidência não persistida e exige reviewedBy/At
   const inserted = await repo.save({
     id: 'A-020',
     policyCode: 'R03',
@@ -348,14 +367,17 @@ async function runSupabaseAlertRepositoryTests() {
     title: 'Sem avaliação',
     severity: 'HIGH',
     status: 'Open',
+    evidenceAvailable: true,
     evidenceIds: ['EVT-UNPERSISTED'],
   })
   assert(
     inserted.id === 'A-020' &&
       inserted.severity === 'high' &&
       inserted.queuePosition === 11 &&
-      inserted.evidenceIds.length === 0,
-    'save must normalize severity and return evidenceIds: [] (not echoing unpersisted IDs)',
+      inserted.evidenceIds.length === 0 &&
+      inserted.evidenceAvailable === false &&
+      fakeClient.getRawAlert('A-020')?.evidence_available === false,
+    'save must normalize severity and return evidenceIds: [] with evidenceAvailable: false without confirming unpersisted association',
   )
 
   const invalidSaves = [
@@ -394,7 +416,7 @@ async function runSupabaseAlertRepositoryTests() {
       subjectId: 'SUP-02',
       title: 'Decisão fora da constraint',
       severity: 'low',
-      decision: 'rejected',
+      decision: 'invalid_decision',
     },
   ]
   for (const invalidInput of invalidSaves) {
@@ -424,26 +446,41 @@ async function runSupabaseAlertRepositoryTests() {
   }
   assert(conflictThrown, 'Duplicate PK (23505) must map to CONFLICT')
 
-  // 4. update() em operação única, validando decisões do banco, patch vazio, chaves e espaços
-  const updated = await repo.update('A-071', {
+  // 4. update() em operação única, mapeando decisões approved/rejected <-> resolved/dismissed
+  const updatedRejected = await repo.update('A-071', {
     status: 'Reviewed',
-    decision: 'DISMISSED',
+    decision: 'REJECTED',
     decisionJustification: '  Autoaprovação bloqueada  ',
     reviewedBy: '  USR-019  ',
     reviewedAt: '2026-12-04T11:05:00.000Z',
   })
   assert(
-    updated.status === 'Reviewed' &&
-      updated.decision === 'dismissed' &&
-      updated.decisionJustification === 'Autoaprovação bloqueada' &&
-      updated.reviewedBy === 'USR-019',
-    'update must normalize decision/strings and return single-query result',
+    updatedRejected.status === 'Reviewed' &&
+      updatedRejected.decision === 'rejected' &&
+      fakeClient.getRawAlert('A-071')?.decision === 'dismissed' &&
+      updatedRejected.decisionJustification === 'Autoaprovação bloqueada' &&
+      updatedRejected.reviewedBy === 'USR-019',
+    'update must map rejected <-> dismissed symmetrically and return single-query result',
+  )
+
+  const updatedApproved = await repo.update('A-010', {
+    status: 'Reviewed',
+    decision: 'approved',
+    decisionJustification: 'Evidência validada',
+    reviewedBy: 'USR-019',
+    reviewedAt: '2026-12-04T11:06:00.000Z',
+  })
+  assert(
+    updatedApproved.status === 'Reviewed' &&
+      updatedApproved.decision === 'approved' &&
+      fakeClient.getRawAlert('A-010')?.decision === 'resolved',
+    'update must map approved <-> resolved symmetrically',
   )
 
   const invalidUpdates = [
     ['A-010', {}],
     ['A-010', { unknownField: 'x' }],
-    ['A-010', { decision: 'approved' }],
+    ['A-010', { decision: 'unsupported_decision' }],
     [
       'A-010',
       {
@@ -474,7 +511,7 @@ async function runSupabaseAlertRepositoryTests() {
   }
   assert(updateNotFound, 'update on non-existent ID must throw NOT_FOUND')
 
-  // 5. rehydrateQueue: erro se faltar clear(), independência de evidence e concorrência com save()
+  // 5. rehydrateQueue: erro se faltar clear(), independência de evidence, bloqueio de chamada simultânea e paginação > 1000
   let missingClearRejected = false
   try {
     await repo.rehydrateQueue({ enqueue: () => 1 })
@@ -510,11 +547,9 @@ async function runSupabaseAlertRepositoryTests() {
     'rehydrateQueue must not depend on public.evidence table',
   )
 
-  // Concorrência: save() durante rehydrateQueue pausada + reidratação concorrente fora de ordem
-  let selectCall = 0
-  const firstRehydrateDeferred = createDeferred()
-  const secondRehydrateDeferred = createDeferred()
-  const concurrentClient = createFakeSupabaseClient({
+  // Chamada simultânea de rehydrateQueue deve ser rejeitada com CONFLICT
+  const rehydrateDeferred = createDeferred()
+  const lockClient = createFakeSupabaseClient({
     initialAlerts: [
       {
         id: 'A-501',
@@ -527,44 +562,84 @@ async function runSupabaseAlertRepositoryTests() {
       },
     ],
     async onAlertsSelect() {
-      selectCall += 1
-      if (selectCall === 1) {
-        await firstRehydrateDeferred.promise
-      } else if (selectCall === 2) {
-        await secondRehydrateDeferred.promise
-      }
+      await rehydrateDeferred.promise
     },
   })
-  const concurrentRepo = createSupabaseAlertRepository({
-    getClient: () => concurrentClient,
+  const lockRepo = createSupabaseAlertRepository({
+    getClient: () => lockClient,
   })
-  const concurrentQueue = createAlertQueue()
-  concurrentQueue.enqueue('STALE')
-
-  const rehydrate1 = concurrentRepo.rehydrateQueue(concurrentQueue)
-  // Salva A-502 enquanto rehydrate1 está pausada
-  await concurrentRepo.save({
-    id: 'A-502',
-    policyCode: 'R02',
-    subjectId: 'PO-502',
-    title: 'Criado durante reidratação',
-    severity: 'critical',
-    status: 'Open',
-  })
-  // Inicia rehydrate2 mais nova (invalida rehydrate1)
-  const rehydrate2 = concurrentRepo.rehydrateQueue(concurrentQueue)
-
-  // Resolve a mais nova primeiro, depois a antiga fora de ordem
-  secondRehydrateDeferred.resolve()
-  await rehydrate2
-  firstRehydrateDeferred.resolve()
-  const staleResult = await rehydrate1
-
+  const lockQueue = createAlertQueue()
+  const firstRehydrate = lockRepo.rehydrateQueue(lockQueue)
+  let concurrentRejected = false
+  try {
+    await lockRepo.rehydrateQueue(lockQueue)
+  } catch (error) {
+    concurrentRejected = error.code === 'CONFLICT'
+  }
   assert(
-    staleResult.length === 0 &&
-      JSON.stringify(concurrentQueue.toArray()) ===
-        JSON.stringify(['A-501', 'A-502']),
-    'Older out-of-order rehydrateQueue must be discarded and concurrent save preserved',
+    concurrentRejected,
+    'Concurrent rehydrateQueue call must throw CONFLICT',
+  )
+  rehydrateDeferred.resolve()
+  await firstRehydrate
+
+  // Paginação com 1.001 alertas (acima do limite padrão de 1000 do Supabase)
+  const manyAlerts = Array.from({ length: 1001 }, (_, index) => ({
+    id: `A-${String(index + 1).padStart(4, '0')}`,
+    queue_position: index + 1,
+    policy_code: 'R01',
+    subject_id: `PO-${index + 1}`,
+    title: `Alerta ${index + 1}`,
+    severity: 'medium',
+    status: 'open',
+  }))
+  const paginatedRepo = createSupabaseAlertRepository({
+    getClient: () => createFakeSupabaseClient({ initialAlerts: manyAlerts }),
+  })
+  const allPaginated = await paginatedRepo.findAll()
+  const pendingPaginated = await paginatedRepo.listPendingForFifo()
+  const paginatedQueue = createAlertQueue()
+  paginatedQueue.enqueue('STALE')
+  const rehydratedMany = await paginatedRepo.rehydrateQueue(paginatedQueue)
+  assert(
+    allPaginated.length === 1001 &&
+      allPaginated[0].id === 'A-0001' &&
+      allPaginated[1000].id === 'A-1001' &&
+      pendingPaginated.length === 1001 &&
+      rehydratedMany.length === 1001 &&
+      paginatedQueue.size() === 1001 &&
+      paginatedQueue.toArray()[1000] === 'A-1001',
+    'findAll, listPendingForFifo and rehydrateQueue must paginate past 1000 rows in deterministic order',
+  )
+
+  // Falha em página intermediária de rehydrateQueue preserva fila existente
+  let pageCall = 0
+  const failingPageRepo = createSupabaseAlertRepository({
+    pageSize: 2,
+    getClient: () =>
+      createFakeSupabaseClient({
+        initialAlerts: manyAlerts.slice(0, 3),
+        async onAlertsSelect() {
+          pageCall += 1
+          if (pageCall === 2) {
+            throw new TypeError('page 2 failed')
+          }
+        },
+      }),
+  })
+  const preservedQueue = createAlertQueue()
+  preservedQueue.enqueue('EXISTING-1')
+  let pageFailed = false
+  try {
+    await failingPageRepo.rehydrateQueue(preservedQueue)
+  } catch (error) {
+    pageFailed = error.code === 'PERSISTENCE_ERROR'
+  }
+  assert(
+    pageFailed &&
+      JSON.stringify(preservedQueue.toArray()) ===
+        JSON.stringify(['EXISTING-1']),
+    'rehydrateQueue failure on a later page must not clear or corrupt existing queue',
   )
 
   // 6. Erro de transporte (fetch failed) e códigos PostgreSQL 23502, 23503, 23514, 22P02
