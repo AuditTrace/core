@@ -1,15 +1,16 @@
-import { PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
-import { Link, NavLink } from 'react-router'
-import { BrandLogo } from '@/shared/components/BrandLogo'
+import { X } from 'lucide-react'
+import { NavLink } from 'react-router'
+import { navigationGroups } from '@/app/layouts/navigation'
+import { cn } from '@/lib/utils'
 import { Button } from '@/shared/components/ui/button'
+import { SheetClose } from '@/shared/components/ui/sheet'
 import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
 } from '@/shared/components/ui/tooltip'
-import { cn } from '@/lib/utils'
-import { navigationGroups } from '@/app/layouts/navigation'
+import './app-sidebar.css'
 
 function SidebarItem({ item, collapsed, onNavigate }) {
   const { icon: Icon, label, to } = item
@@ -17,17 +18,11 @@ function SidebarItem({ item, collapsed, onNavigate }) {
     <NavLink
       to={to}
       end
-      aria-label={collapsed ? label : undefined}
       onClick={onNavigate}
-      className={({ isActive }) =>
-        cn(
-          'flex min-h-10 items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors duration-150 hover:bg-surface-alt hover:text-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 motion-reduce:transition-none',
-          collapsed && 'justify-center px-0',
-          isActive
-            ? 'bg-primary-soft text-primary-deep'
-            : 'text-text-secondary',
-        )
-      }
+      className={cn(
+        'flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors hover:bg-white/15 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-lime motion-reduce:transition-none aria-[current=page]:bg-white/25 aria-[current=page]:font-semibold aria-[current=page]:hover:bg-white/30 [&[aria-current=page]>svg]:text-lime',
+        collapsed && 'mx-auto w-full max-w-11 justify-center px-0',
+      )}
     >
       <Icon aria-hidden="true" className="size-5 shrink-0" strokeWidth={1.8} />
       <span className={cn('min-w-0 truncate', collapsed && 'sr-only')}>
@@ -46,93 +41,94 @@ function SidebarItem({ item, collapsed, onNavigate }) {
   )
 }
 
-function AppSidebar({
-  collapsed = false,
-  mobile = false,
-  onToggleCollapsed,
-  onNavigate,
-  onClose,
-}) {
-  const content = (
-    <TooltipProvider>
+function AppSidebar({ collapsed = false, mobile = false, onNavigate }) {
+  const Container = mobile ? 'div' : 'aside'
+
+  return (
+    <Container
+      aria-label={mobile ? undefined : 'Barra lateral de navegação'}
+      className={cn(
+        'app-sidebar isolate min-h-0 flex-col overflow-hidden text-primary-foreground',
+        mobile
+          ? 'relative flex h-full w-full'
+          : 'sticky top-(--app-header-height) hidden h-[calc(100svh-var(--app-header-height))] shrink-0 self-start transition-[width] duration-300 ease-in-out motion-reduce:transition-none lg:flex',
+        !mobile && (collapsed ? 'w-20' : 'w-64'),
+      )}
+    >
+      <div
+        aria-hidden="true"
+        data-collapsed={collapsed}
+        className="app-sidebar-arcs pointer-events-none absolute inset-0 -z-10"
+      />
+
       <div
         className={cn(
-          'flex h-full min-h-0 flex-col bg-surface',
-          mobile ? 'w-full px-4 py-5' : 'px-3 py-5',
-          !mobile && collapsed && 'px-2',
+          'flex shrink-0 items-center border-b border-white/20 pt-6 pb-5',
+          collapsed ? 'mx-4 justify-center' : 'mx-5 gap-2 sm:mx-6 sm:gap-3',
         )}
+        title={
+          collapsed
+            ? 'Mercado Eletrônico · Ambiente de demonstração'
+            : undefined
+        }
       >
-        <div
-          className={cn(
-            'mb-8 flex h-10 shrink-0 items-center',
-            collapsed && 'justify-between gap-1',
-            !collapsed && 'justify-between',
-          )}
+        <span
+          aria-hidden="true"
+          className="grid size-11 shrink-0 place-items-center rounded-lg bg-surface font-heading text-base font-extrabold text-primary-deep"
         >
-          <Link
-            to="/dashboard"
-            aria-label="AuditTrace, visão geral"
-            onClick={onNavigate}
-            className={cn(
-              'min-w-0 rounded-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40',
-              collapsed && 'w-7 flex-none',
-            )}
-          >
-            <BrandLogo
-              className={cn(
-                'gap-2.5 transition-[gap] duration-200 motion-reduce:transition-none',
-                collapsed && '[&>span]:hidden',
-              )}
-              symbolClassName={cn('size-9', collapsed && 'size-7')}
-            />
-          </Link>
-
-          {mobile ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={onClose}
-              aria-label="Fechar navegação"
-            >
-              <X aria-hidden="true" />
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={onToggleCollapsed}
-              aria-label={
-                collapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'
-              }
-              aria-expanded={!collapsed}
-              aria-controls="desktop-sidebar-navigation"
-              className={cn('shrink-0', collapsed && 'size-6')}
-            >
-              {collapsed ? (
-                <PanelLeftOpen aria-hidden="true" />
-              ) : (
-                <PanelLeftClose aria-hidden="true" />
-              )}
-            </Button>
-          )}
+          ME
+        </span>
+        <div className={collapsed ? 'sr-only' : 'min-w-0 flex-1'}>
+          <p className="text-sm leading-tight font-semibold">
+            Mercado Eletrônico
+          </p>
+          <p className="mt-1 text-xs leading-tight text-white/85">
+            Ambiente de demonstração
+          </p>
         </div>
+        {mobile && (
+          <SheetClose asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Fechar navegação"
+              className="hover:bg-white/15 hover:text-white focus-visible:ring-lime"
+            >
+              <X aria-hidden="true" className="size-5" />
+            </Button>
+          </SheetClose>
+        )}
+      </div>
 
+      <TooltipProvider>
         <nav
           id={
             mobile ? 'mobile-sidebar-navigation' : 'desktop-sidebar-navigation'
           }
           aria-label="Navegação principal"
-          className="min-h-0 flex-1 overflow-y-auto"
+          className={cn(
+            'min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain pt-5 pb-3 [scrollbar-width:thin]',
+            collapsed
+              ? 'space-y-3 px-2 [scrollbar-gutter:stable_both-edges]'
+              : 'space-y-6 px-4 sm:px-5',
+          )}
         >
           {navigationGroups.map((group) => (
-            <section key={group.label} className="mb-6 last:mb-0">
+            <section
+              key={group.label}
+              className={
+                collapsed
+                  ? 'last:border-t last:border-white/20 last:pt-4'
+                  : undefined
+              }
+            >
               <h2
-                className={cn(
-                  'mb-2 px-3 text-[10px] font-semibold tracking-[0.12em] text-text-secondary uppercase',
-                  collapsed && 'sr-only',
-                )}
+                className={
+                  collapsed
+                    ? 'sr-only'
+                    : 'mb-2 px-1 text-[11px] font-semibold tracking-wide text-white/85 uppercase'
+                }
               >
                 {group.label}
               </h2>
@@ -141,7 +137,7 @@ function AppSidebar({
                   <SidebarItem
                     key={item.to}
                     item={item}
-                    collapsed={collapsed && !mobile}
+                    collapsed={collapsed}
                     onNavigate={onNavigate}
                   />
                 ))}
@@ -149,39 +145,8 @@ function AppSidebar({
             </section>
           ))}
         </nav>
-
-        <div
-          className={cn(
-            'mt-5 flex shrink-0 items-center gap-2 border-t pt-4 text-xs text-text-secondary',
-            collapsed && 'justify-center',
-          )}
-        >
-          <span
-            aria-hidden="true"
-            className="size-2 shrink-0 rounded-full bg-lime ring-2 ring-lime/20"
-          />
-          <span className={cn(collapsed && 'sr-only')}>
-            Ambiente demonstrativo
-          </span>
-        </div>
-      </div>
-    </TooltipProvider>
-  )
-
-  if (mobile) {
-    return <div className="h-full min-h-0">{content}</div>
-  }
-
-  return (
-    <aside
-      aria-label="Barra lateral de navegação"
-      className={cn(
-        'sticky top-0 z-20 hidden h-svh shrink-0 flex-col border-r bg-surface transition-[width] duration-300 ease-in-out motion-reduce:transition-none lg:flex',
-        collapsed ? 'w-[72px]' : 'w-64',
-      )}
-    >
-      {content}
-    </aside>
+      </TooltipProvider>
+    </Container>
   )
 }
 
