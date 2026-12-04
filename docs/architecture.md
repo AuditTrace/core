@@ -75,6 +75,8 @@ Um fluxo simples pode usar menos camadas. Não criar cinco arquivos por feature 
 
 ### App Shell do frontend
 
+As rotas públicas `/` e `/acesso` usam `features/public-site`, com layout e estilos próprios. O fluxo de acesso confirma um ator da lista local na store de identidade, compartilhada com o header operacional. A store mantém somente o identificador escolhido no `localStorage` e usa o ator padrão se a preferência salva for inválida ou indisponível. O acesso direto às rotas operacionais continua disponível.
+
 `app/layouts/SharedLayout` reúne o header global, a navegação lateral e a área de conteúdo com breadcrumbs e `Outlet`. Desktop e `Sheet` mobile renderizam os mesmos grupos e links de `navigation.js`. A preferência de largura no desktop usa a chave existente no `localStorage`. A abertura do `Sheet` é estado local e independe dessa preferência.
 
 O menu de identidade continua usando a store de atores simulados, e o popover de notificações lê os resumos demonstrativos existentes. O layout mantém esses controles no header e as páginas sob suas rotas atuais. `shared/components/TraceMascot` centraliza as cinco variantes SVG e é usado no popover e na página 404. Cada tela fornece o texto, a navegação e o contexto de acessibilidade. A biblioteca e os usos estão na [especificação de interface](./ui-specification.md#trace).

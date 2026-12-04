@@ -1,6 +1,6 @@
 # Fluxos de usuário — AuditTrace
 
-**Status:** fluxos propostos para a futura interface. Este documento descreve navegação e feedback, sem criar contratos HTTP, estados de domínio, permissões ou regras além dos definidos em [api-contracts.md](./api-contracts.md), [module-contracts.md](./module-contracts.md) e [MANUAL_TECNICO.md](./MANUAL_TECNICO.md). A implementação atual ainda não contém as telas nem as operações de negócio.
+**Status:** o fluxo de entrada demonstrativa está implementado. Os demais fluxos descrevem a navegação e o feedback planejados, conforme as referências em [api-contracts.md](./api-contracts.md), [module-contracts.md](./module-contracts.md) e [MANUAL_TECNICO.md](./MANUAL_TECNICO.md).
 
 ## Convenções
 
@@ -13,29 +13,36 @@
 
 ### Landing e seleção inicial
 
-1. A pessoa abre a landing institucional (`/`, proposta para substituir o redirecionamento atual a `/dashboard`).
-2. Escolhe acessar a demonstração.
-3. A interface consulta ao backend os usuários simulados cadastrados.
-4. A pessoa seleciona uma identidade e entra na área operacional.
-5. A interface mantém essa identidade como contexto demonstrativo e a apresenta no header.
+1. A pessoa abre a landing institucional em `/` e escolhe acessar a demonstração.
+2. Em `/acesso`, a pessoa pode voltar à página inicial ou escolher uma das identidades demonstrativas da lista local.
+3. Ao confirmar, a interface guarda a escolha no navegador e abre `/dashboard`.
+4. O header operacional apresenta a identidade confirmada e a mantém após recarregar. A seleção também fica disponível ao retornar a `/acesso`.
 
-A consulta HTTP de usuários ainda não existe no contrato. A forma de guardar o contexto e a divergência entre `role` e `roles` também aguardam alinhamento.
+A consulta HTTP de usuários e a divergência entre `role` e `roles` aguardam alinhamento.
 
 ### Troca de identidade no header
 
 1. A pessoa abre o menu de identidade.
-2. Seleciona outro usuário retornado pelo backend.
-3. O header passa a exibir o ator selecionado para as próximas ações.
+2. Seleciona outro ator da lista demonstrativa.
+3. O header exibe o ator selecionado e guarda a escolha no navegador.
 
 O que deve acontecer com formulários abertos, filtros e consultas em andamento durante a troca ainda deve ser definido na especificação de UI. A troca não deve ser descrita como login, logout ou mudança de autorização.
 
+### Retorno à página inicial pelo header
+
+1. A pessoa abre o menu de identidade e escolhe **Voltar à página inicial**, abaixo das identidades demonstrativas.
+2. O menu fecha e a interface abre a landing (`/`) na mesma sessão da aplicação.
+3. Ao voltar a `/acesso` ou à área operacional, a pessoa encontra a identidade que já havia selecionado.
+
 ```mermaid
 flowchart TD
-    A[Landing institucional] --> B[Solicitar usuários simulados ao backend]
+    A[Landing institucional] --> B[Página de acesso demonstrativo]
     B --> C[Selecionar identidade]
-    C --> D[Área operacional com ator no header]
+    B -->|Voltar| A
+    C -->|Confirmar| D[Dashboard com ator no header]
     D --> E[Abrir menu de identidade]
     E --> F[Selecionar outro ator]
+    E -->|Voltar à página inicial| A
     F --> D
 ```
 
