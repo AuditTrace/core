@@ -5,7 +5,11 @@ import { AppHeader } from '@/app/layouts/components/AppHeader'
 import { AppSidebar } from '@/app/layouts/components/AppSidebar'
 import { Breadcrumbs } from '@/app/layouts/components/Breadcrumbs'
 import { useDashboardQuery } from '@/features/dashboard'
-import { doesRouteRequireApi, waitForApiReady } from '@/shared/api/apiReadiness'
+import {
+  doesRouteRequireApi,
+  matchInternalRoute,
+  waitForApiReady,
+} from '@/shared/api/apiReadiness'
 import { Button } from '@/shared/components/ui/button'
 import { Sheet, SheetContent, SheetTitle } from '@/shared/components/ui/sheet'
 
@@ -16,15 +20,14 @@ const isReadinessCheckEnabled =
 const isIsolatedPurchasesDemo =
   import.meta.env.VITE_PURCHASES_ISOLATED_DEMO === 'true'
 
-function getDemoFallbackPath(pathname) {
-  const normalizedPath = pathname.replace(/\/+$/, '') || '/'
-  if (/^\/auditoria$/i.test(normalizedPath)) return '/auditoria'
+function getDemoFallbackPath(route) {
+  if (route === '/auditoria') return '/auditoria'
   if (
-    /^\/dashboard$/i.test(normalizedPath) ||
-    /^\/alertas$/i.test(normalizedPath) ||
-    /^\/politicas-e-padroes$/i.test(normalizedPath)
+    route === '/dashboard' ||
+    route === '/alertas' ||
+    route === '/politicas-e-padroes'
   ) {
-    return `${normalizedPath}?fonte=demo`
+    return `${route}?fonte=demo`
   }
   return '/dashboard?fonte=demo'
 }
@@ -39,8 +42,9 @@ function getInitialSidebarCollapsed() {
 
 function SharedLayout() {
   const { pathname, search } = useLocation()
-  const isDashboard = /^\/dashboard\/?$/i.test(pathname)
-  const isAlerts = /^\/alertas\/?$/i.test(pathname)
+  const route = matchInternalRoute(pathname)
+  const isDashboard = route === '/dashboard'
+  const isAlerts = route === '/alertas'
   const source =
     new URLSearchParams(search).get('fonte') === 'demo' ? 'fixture' : 'api'
   const routeRequiresApi = doesRouteRequireApi({
@@ -248,7 +252,7 @@ function SharedLayout() {
                         variant="secondary"
                         size="sm"
                       >
-                        <Link to={getDemoFallbackPath(pathname)}>
+                        <Link to={getDemoFallbackPath(route)}>
                           Abrir modo demonstração
                         </Link>
                       </Button>

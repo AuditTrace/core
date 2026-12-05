@@ -1,7 +1,26 @@
+import { matchPath } from 'react-router'
 import { API_READ_TIMEOUT_MS, ApiError, apiClient } from './apiClient'
 
 const API_READINESS_DEADLINE_MS = 75000
 const API_READINESS_RETRY_DELAY_MS = 2000
+
+// Same paths declared in App.jsx; matchPath applies the router's own rules
+// (case-insensitive, any number of trailing slashes).
+const INTERNAL_ROUTES = [
+  '/dashboard',
+  '/compras',
+  '/fornecedores',
+  '/alertas',
+  '/auditoria',
+  '/politicas-e-padroes',
+]
+
+function matchInternalRoute(pathname) {
+  return (
+    INTERNAL_ROUTES.find((path) => matchPath({ path, end: true }, pathname)) ??
+    null
+  )
+}
 
 function doesRouteRequireApi({
   pathname,
@@ -10,24 +29,20 @@ function doesRouteRequireApi({
 }) {
   const sourceParam = new URLSearchParams(search).get('fonte')
 
-  if (/^\/compras\/?$/i.test(pathname)) {
-    return !isIsolatedPurchasesDemo
+  switch (matchInternalRoute(pathname)) {
+    case '/compras':
+      return !isIsolatedPurchasesDemo
+    case '/auditoria':
+      return sourceParam === 'api'
+    case '/dashboard':
+    case '/alertas':
+    case '/politicas-e-padroes':
+      return sourceParam !== 'demo'
+    case '/fornecedores':
+      return true
+    default:
+      return false
   }
-  if (/^\/auditoria\/?$/i.test(pathname)) {
-    return sourceParam === 'api'
-  }
-  if (
-    /^\/dashboard\/?$/i.test(pathname) ||
-    /^\/alertas\/?$/i.test(pathname) ||
-    /^\/politicas-e-padroes\/?$/i.test(pathname)
-  ) {
-    return sourceParam !== 'demo'
-  }
-  if (/^\/fornecedores\/?$/i.test(pathname)) {
-    return true
-  }
-
-  return false
 }
 
 function isRetryableReadinessError(error) {
@@ -138,5 +153,6 @@ export {
   API_READINESS_RETRY_DELAY_MS,
   doesRouteRequireApi,
   isRetryableReadinessError,
+  matchInternalRoute,
   waitForApiReady,
 }
