@@ -61,9 +61,9 @@ function SeverityDonut({ data, total, scope }) {
 
   return (
     <div className="@container">
-      <div className="flex flex-col items-center justify-center gap-3 @[25rem]:flex-row @[25rem]:gap-5">
+      <div className="flex flex-col items-center justify-center gap-3 @[22rem]:flex-row @[26rem]:gap-5">
         <div
-          className="relative size-52 max-w-full shrink-0 @[33rem]:size-56"
+          className="relative size-40 max-w-full shrink-0 @[26rem]:size-48 @[33rem]:size-52"
           role="img"
           aria-label={`${total} ${alertsLabel}. ${description}`}
         >

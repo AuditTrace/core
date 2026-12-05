@@ -25,7 +25,7 @@ export function DashboardActivity({
   const { count, head } = reviewQueue.data ?? {}
   return (
     <>
-      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <DashboardOccurrences
           alerts={summary.recentOccurrences}
           linked={linked}
@@ -36,9 +36,7 @@ export function DashboardActivity({
             <div>
               <h2 className="text-base font-semibold">Fila de revisão FIFO</h2>
               <CardDescription className="mt-1">
-                {reviewQueue.status === 'success'
-                  ? `${count} ${count === 1 ? 'ocorrência aguardando revisão' : 'ocorrências aguardando revisão'}`
-                  : 'Próxima ocorrência na ordem operacional'}
+                Primeiro a entrar, primeiro a sair.
               </CardDescription>
             </div>
             <Button asChild variant="ghost" size="sm">
@@ -47,36 +45,45 @@ export function DashboardActivity({
               </Link>
             </Button>
           </CardHeader>
-          <CardContent className="space-y-3 px-4 sm:px-6">
+          <CardContent className="px-4 sm:px-6">
             {!linked ? (
               <EmptyState
                 title="Fila operacional na Central de Alertas"
                 description="Esta prévia exibe dados ilustrativos. Use Abrir fila para consultar a fila da API."
-                className="min-h-28 border-0 bg-transparent py-4"
+                className="min-h-0 border-0 bg-transparent py-4"
               />
             ) : reviewQueue.status === 'loading' ? (
               <div role="status" aria-label="Consultando a fila de revisão">
                 <Skeleton className="h-16 w-full" />
               </div>
             ) : reviewQueue.status === 'success' ? (
-              head ? (
-                <div className="rounded-lg border bg-canvas px-2 py-2">
-                  <p className="px-2 text-xs font-semibold text-primary">
-                    Cabeça da fila
+              <>
+                <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 border-b pb-3 text-sm text-text-secondary">
+                  <strong className="font-heading text-3xl leading-none font-bold tracking-tight text-primary tabular-nums">
+                    {count}
+                  </strong>{' '}
+                  <span>
+                    {count === 1 ? 'ocorrência' : 'ocorrências'} aguardando
+                    revisão
+                  </span>
+                </p>
+                {head ? (
+                  <>
+                    <h3 className="pt-3 text-xs font-semibold text-primary">
+                      Próxima ocorrência para revisão
+                    </h3>
+                    <DashboardOccurrence
+                      alert={head}
+                      linked
+                      policyName={policyNames.get(head.policyCode)}
+                    />
+                  </>
+                ) : (
+                  <p className="pt-3 text-sm text-text-secondary">
+                    Novos alertas pendentes aparecerão aqui.
                   </p>
-                  <DashboardOccurrence
-                    alert={head}
-                    linked
-                    policyName={policyNames.get(head.policyCode)}
-                  />
-                </div>
-              ) : (
-                <EmptyState
-                  title="Nenhuma ocorrência na fila"
-                  description="Novos alertas pendentes aparecerão aqui."
-                  className="min-h-28 border-0 bg-transparent py-4"
-                />
-              )
+                )}
+              </>
             ) : null}
             {reviewQueue.status === 'error' && (
               <div

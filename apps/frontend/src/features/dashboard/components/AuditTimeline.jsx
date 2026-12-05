@@ -8,6 +8,7 @@ import { Link } from 'react-router'
 import { formatAlertDate } from '@/features/alerts/utils/alertPresentation'
 import { demoActors } from '@/shared/mocks/demoActors'
 import { EmptyState } from '@/shared/components/EmptyState'
+import { DashboardIdentifiers } from './DashboardIdentifiers.jsx'
 
 const iconProps = {
   'aria-hidden': true,
@@ -75,16 +76,17 @@ function AuditTimeline({ events, linked }) {
                   label
                 )}
               </h3>
-              <p className="mt-1 truncate text-xs text-text-secondary">
-                <span className="font-medium text-text-primary">
-                  {event.id}
-                </span>{' '}
-                · relacionado a {event.entityId}
-              </p>
+              <div className="mt-1">
+                <DashboardIdentifiers
+                  items={[
+                    ['Evento', event.id],
+                    ['Registro', event.entityId],
+                    ['Autor', actor ? null : event.actorId],
+                  ]}
+                />
+              </div>
               <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs text-text-secondary">
-                {event.actorId && (
-                  <span>Por {actor?.name ?? event.actorId}</span>
-                )}
+                {actor && <span>Por {actor.name}</span>}
                 <time
                   dateTime={event.createdAt ?? undefined}
                   className="tabular-nums"

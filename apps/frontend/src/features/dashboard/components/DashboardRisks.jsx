@@ -11,6 +11,7 @@ import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
 } from '@/shared/components/ui/card'
 import {
@@ -32,6 +33,23 @@ const percentage = new Intl.NumberFormat('pt-BR', {
   maximumFractionDigits: 1,
 })
 
+function RiskCard({ title, titleId, description, children, action }) {
+  return (
+    <Card className="min-w-0 gap-3 py-5">
+      <CardHeader className="flex flex-col gap-1 px-4 sm:px-6">
+        <h2 id={titleId} className="text-base font-semibold">
+          {title}
+        </h2>
+        <CardDescription>{description}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex-1 px-4 sm:px-6">{children}</CardContent>
+      {action && (
+        <CardFooter className="justify-end px-4 sm:px-6">{action}</CardFooter>
+      )}
+    </Card>
+  )
+}
+
 function PolicyMatrix({ policies, scope, linked }) {
   function renderCount(count, policy, severity) {
     if (!count || !linked) return count
@@ -39,7 +57,7 @@ function PolicyMatrix({ policies, scope, linked }) {
       <Link
         to={alertResultsUrl({ policy, severity, scope })}
         aria-label={`${policy}, ${severity ? getSeverityLabel(severity) : 'total'}, ${count} ${count === 1 ? 'alerta' : 'alertas'}`}
-        className="inline-flex min-h-9 min-w-6 items-center justify-center rounded-md bg-primary-soft px-1 font-semibold text-primary hover:bg-primary hover:text-primary-foreground focus-visible:outline-2 sm:min-w-9 sm:px-1.5"
+        className="inline-flex min-h-9 min-w-6 items-center justify-center rounded-md bg-primary-soft px-1 font-semibold text-primary hover:bg-primary hover:text-primary-foreground focus-visible:outline-2 @[25rem]:min-w-9"
       >
         {count}
       </Link>
@@ -47,213 +65,186 @@ function PolicyMatrix({ policies, scope, linked }) {
   }
 
   return (
-    <Card className="min-w-0 gap-3 py-5">
-      <CardHeader className="px-4 sm:px-6">
-        <h2
-          id="dashboard-policy-matrix-title"
-          className="text-base font-semibold"
+    <RiskCard
+      title="Política × severidade"
+      titleId="dashboard-policy-matrix-title"
+      description="Alertas registrados por política e severidade no recorte selecionado."
+    >
+      {policies.length ? (
+        <div
+          role="region"
+          aria-labelledby="dashboard-policy-matrix-title"
+          tabIndex={0}
+          className="@container overflow-x-auto rounded-md focus-visible:outline-2 focus-visible:outline-offset-2"
         >
-          Política × severidade
-        </h2>
-        <CardDescription>
-          Alertas registrados por política e severidade no recorte selecionado.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="px-4 sm:px-6">
-        {policies.length ? (
-          <div
-            role="region"
-            aria-labelledby="dashboard-policy-matrix-title"
-            tabIndex={0}
-            className="overflow-x-auto rounded-md focus-visible:outline-2 focus-visible:outline-offset-2"
-          >
-            <table className="w-full border-collapse text-xs tabular-nums sm:min-w-[26rem] sm:text-sm">
-              <thead className="border-b text-[11px] text-text-secondary sm:text-xs">
-                <tr>
+          <table className="w-full border-collapse text-xs tabular-nums @max-[17rem]:[&_td]:px-0.5 @max-[17rem]:[&_th]:px-0.5 @[25rem]:text-sm">
+            <thead className="border-b text-[11px] text-text-secondary @[25rem]:text-xs">
+              <tr>
+                <th
+                  scope="col"
+                  className="px-1 py-2.5 text-left font-medium @[25rem]:px-2"
+                >
+                  Política
+                </th>
+                {severities.map((severity) => (
                   <th
-                    scope="col"
-                    className="px-1 py-2.5 text-left font-medium sm:px-2"
-                  >
-                    Política
-                  </th>
-                  {severities.map((severity) => (
-                    <th
-                      key={severity}
-                      scope="col"
-                      className="px-1 py-2.5 text-center font-medium"
-                    >
-                      {getSeverityLabel(severity)}
-                    </th>
-                  ))}
-                  <th
+                    key={severity}
                     scope="col"
                     className="px-1 py-2.5 text-center font-medium"
                   >
-                    Total
+                    {getSeverityLabel(severity)}
                   </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {policies.map(({ code, name, bySeverity, [scope]: count }) => (
-                  <tr key={code}>
-                    <th
-                      scope="row"
-                      className="px-1 py-2.5 text-left font-medium sm:min-w-32 sm:px-2"
-                    >
-                      <span className="block text-xs font-semibold text-primary">
-                        {code}
-                      </span>
-                      <span className="sr-only text-xs break-words text-text-secondary sm:not-sr-only">
-                        {name}
-                      </span>
-                    </th>
-                    {severities.map((severity) => (
-                      <td key={severity} className="px-1 text-center">
-                        {renderCount(
-                          bySeverity[severity][scope],
-                          code,
-                          severity,
-                        )}
-                      </td>
-                    ))}
-                    <td className="px-1 text-center font-semibold">
-                      {renderCount(count, code)}
-                    </td>
-                  </tr>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <EmptyState
-            title="Nenhuma política disponível"
-            className="min-h-32 border-0 bg-transparent py-4"
-          />
-        )}
-      </CardContent>
-    </Card>
+                <th scope="col" className="px-1 py-2.5 text-center font-medium">
+                  Total
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {policies.map(({ code, name, bySeverity, [scope]: count }) => (
+                <tr key={code}>
+                  <th
+                    scope="row"
+                    className="px-1 py-2.5 text-left font-medium @[25rem]:px-2"
+                  >
+                    <span className="block text-xs font-semibold text-primary">
+                      {code}
+                    </span>
+                    <span className="block text-xs wrap-anywhere text-text-secondary">
+                      {name}
+                    </span>
+                  </th>
+                  {severities.map((severity) => (
+                    <td key={severity} className="px-1 text-center">
+                      {renderCount(bySeverity[severity][scope], code, severity)}
+                    </td>
+                  ))}
+                  <td className="px-1 text-center font-semibold">
+                    {renderCount(count, code)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <EmptyState
+          title="Nenhuma política disponível"
+          className="min-h-32 border-0 bg-transparent py-4"
+        />
+      )}
+    </RiskCard>
   )
 }
 
 function EvidenceCoverage({ policies }) {
   return (
-    <Card className="min-w-0 gap-3 py-5">
-      <CardHeader className="px-4 sm:px-6">
-        <h2 className="text-base font-semibold">Cobertura de evidências</h2>
-        <CardDescription>
-          Considera todos os alertas registrados de cada política, em qualquer
-          estado.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="px-4 sm:px-6">
-        {policies.length ? (
-          <ul className="divide-y">
-            {policies.map(
-              ({
-                code,
-                name,
-                evidenceCoverage: { numerator, denominator, ratio },
-              }) => (
-                <li key={code} className="space-y-2 py-2.5">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
-                    <p className="min-w-0 break-words">
-                      <strong className="text-primary">{code}</strong> · {name}
-                    </p>
-                    {ratio === null ? (
-                      <span className="text-xs text-text-secondary">
-                        Sem alertas registrados
-                      </span>
-                    ) : (
-                      <span className="text-xs text-text-secondary">
-                        {numerator} de {denominator} com evidência ·{' '}
-                        <strong className="text-text-primary">
-                          {percentage.format(ratio)}
-                        </strong>
-                      </span>
-                    )}
-                  </div>
-                  {ratio !== null && (
-                    <div
-                      aria-hidden="true"
-                      className="h-1.5 overflow-hidden rounded-full bg-surface-alt"
-                    >
-                      <div
-                        className="h-full rounded-full bg-primary"
-                        style={{ width: `${ratio * 100}%` }}
-                      />
-                    </div>
+    <RiskCard
+      title="Cobertura de evidências"
+      description="Considera todos os alertas registrados de cada política, em qualquer estado."
+    >
+      {policies.length ? (
+        <ul className="divide-y">
+          {policies.map(
+            ({
+              code,
+              name,
+              evidenceCoverage: { numerator, denominator, ratio },
+            }) => (
+              <li key={code} className="space-y-2 py-2.5">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
+                  <p className="min-w-0 break-words">
+                    <strong className="text-primary">{code}</strong> · {name}
+                  </p>
+                  {ratio === null ? (
+                    <span className="text-xs text-text-secondary">
+                      Sem alertas registrados
+                    </span>
+                  ) : (
+                    <span className="text-xs text-text-secondary">
+                      {numerator} de {denominator} com evidência ·{' '}
+                      <strong className="text-text-primary">
+                        {percentage.format(ratio)}
+                      </strong>
+                    </span>
                   )}
-                </li>
-              ),
-            )}
-          </ul>
-        ) : (
-          <EmptyState
-            title="Nenhuma política disponível"
-            className="min-h-32 border-0 bg-transparent py-4"
-          />
-        )}
-      </CardContent>
-    </Card>
+                </div>
+                {ratio !== null && (
+                  <div
+                    aria-hidden="true"
+                    className="h-1.5 overflow-hidden rounded-full bg-surface-alt"
+                  >
+                    <div
+                      className="h-full rounded-full bg-primary"
+                      style={{ width: `${ratio * 100}%` }}
+                    />
+                  </div>
+                )}
+              </li>
+            ),
+          )}
+        </ul>
+      ) : (
+        <EmptyState
+          title="Nenhuma política disponível"
+          className="min-h-32 border-0 bg-transparent py-4"
+        />
+      )}
+    </RiskCard>
   )
 }
 
 function SupplierExposure({ suppliers, linked }) {
   return (
-    <Card className="min-w-0 gap-3 py-5">
-      <CardHeader className="flex flex-col items-start gap-2 px-4 sm:flex-row sm:justify-between sm:px-6">
-        <div className="min-w-0 sm:flex-1">
-          <h2 className="text-base font-semibold">Exposição por fornecedor</h2>
-          <CardDescription className="mt-1">
-            Alertas em aberto por fornecedor, em todas as políticas.
-          </CardDescription>
-        </div>
+    <RiskCard
+      title="Exposição por fornecedor"
+      description="Alertas em aberto por fornecedor, em todas as políticas."
+      action={
         <Button asChild variant="ghost" size="sm">
           <Link to="/fornecedores">
             Ver fornecedores <ArrowRight aria-hidden="true" />
           </Link>
         </Button>
-      </CardHeader>
-      <CardContent className="px-4 sm:px-6">
-        {suppliers.length ? (
-          <ul className="divide-y">
-            {suppliers.map(({ id, name, alertCount, highestSeverity }) => (
-              <li
-                key={id}
-                className="flex items-center justify-between gap-3 py-2.5"
-              >
-                <div className="min-w-0">
-                  {linked ? (
-                    <Link
-                      to={`/fornecedores?busca=${encodeURIComponent(id)}`}
-                      className="text-sm font-semibold break-words text-primary hover:underline"
-                    >
-                      {name}
-                    </Link>
-                  ) : (
-                    <p className="text-sm font-semibold break-words">{name}</p>
-                  )}
-                  <p className="text-xs break-words text-text-secondary">
-                    {id} · {alertCount}{' '}
-                    {alertCount === 1 ? 'alerta aberto' : 'alertas abertos'}
-                  </p>
-                </div>
-                <RiskBadge
-                  label={getSeverityLabel(highestSeverity)}
-                  tone={getSeverityTone(highestSeverity)}
-                  className="shrink-0"
-                />
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <EmptyState
-            title="Nenhum fornecedor associado a alertas abertos"
-            className="min-h-32 border-0 bg-transparent py-4"
-          />
-        )}
-      </CardContent>
-    </Card>
+      }
+    >
+      {suppliers.length ? (
+        <ul className="divide-y">
+          {suppliers.map(({ id, name, alertCount, highestSeverity }) => (
+            <li
+              key={id}
+              className="flex items-center justify-between gap-3 py-2.5"
+            >
+              <div className="min-w-0">
+                {linked ? (
+                  <Link
+                    to={`/fornecedores?busca=${encodeURIComponent(id)}`}
+                    className="text-sm font-semibold break-words text-primary hover:underline"
+                  >
+                    {name}
+                  </Link>
+                ) : (
+                  <p className="text-sm font-semibold break-words">{name}</p>
+                )}
+                <p className="text-xs break-words text-text-secondary">
+                  {id} · {alertCount}{' '}
+                  {alertCount === 1 ? 'alerta aberto' : 'alertas abertos'}
+                </p>
+              </div>
+              <RiskBadge
+                label={getSeverityLabel(highestSeverity)}
+                tone={getSeverityTone(highestSeverity)}
+                className="shrink-0"
+              />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <EmptyState
+          title="Nenhum fornecedor associado a alertas abertos"
+          className="min-h-32 border-0 bg-transparent py-4"
+        />
+      )}
+    </RiskCard>
   )
 }
 
@@ -337,29 +328,21 @@ export function DashboardRisks({ summary, linked }) {
         </div>
       </fieldset>
 
-      <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
-        <Card className="min-w-0 gap-3 py-5">
-          <CardHeader className="px-4 sm:px-6">
-            <h2 className="text-base font-semibold">
-              Distribuição por severidade
-            </h2>
-            <CardDescription>
-              Participação de cada severidade no recorte selecionado.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex-1 content-center px-4 sm:px-6">
+      <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+        <RiskCard
+          title="Distribuição por severidade"
+          description="Participação de cada severidade no recorte selecionado."
+        >
+          <div className="grid h-full content-center">
             <SeverityDonut
               key={`${scope}:${policy?.code ?? ''}`}
               data={data}
               total={total}
               scope={scope}
             />
-          </CardContent>
-        </Card>
+          </div>
+        </RiskCard>
         <PolicyMatrix policies={policies} scope={scope} linked={linked} />
-      </div>
-
-      <div className="grid min-w-0 gap-4 lg:grid-cols-2">
         <EvidenceCoverage policies={policies} />
         <SupplierExposure
           suppliers={summary.suppliers.withOpenAlerts}
