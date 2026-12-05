@@ -224,8 +224,8 @@ function mapRowToDomain(row) {
     description: row.description ?? null,
     severity: row.severity,
     evidenceIds,
-    evidenceAvailable:
-      Boolean(row.evidence_available) || evidenceIds.length > 0,
+    // Derivado dos vínculos reais em public.evidence (alinhado à pendência #8 de docs/data-model.md).
+    evidenceAvailable: evidenceIds.length > 0,
     status: toDomainStatus(row.status),
     decision: toDomainDecision(row.decision),
     decisionJustification: row.decision_justification ?? null,
@@ -342,12 +342,12 @@ export function createSupabaseAlertRepository(options = {}) {
         fallbackMessage,
       )
       const rows = Array.isArray(data) ? data : []
-      allRows.push(...rows)
-
-      if (rows.length < pageSize) {
+      if (rows.length === 0) {
         break
       }
-      from += pageSize
+
+      allRows.push(...rows)
+      from += rows.length
     }
 
     return allRows
