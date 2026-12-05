@@ -86,7 +86,7 @@ const policyDetails = new Map(
 )
 
 function withPolicyDetails(policy) {
-  return { ...policyDetails.get(policy.code), ...policy }
+  return { ...policyDetails.get(policy.code.toUpperCase()), ...policy }
 }
 
 function normalizeSearch(value) {

@@ -28,10 +28,19 @@ after(async () => {
 
 const sample = {
   code: 'R02',
-  name: 'Segregação de funções',
+  name: 'Segregação de funções na API',
   description: 'Revisado na API',
-  iso27001Reference: 'ISO/IEC 27001:2022 A.5.3',
+  iso27001Reference: 'ISO/IEC 27001:2022 A.5.3 (catálogo da API)',
   active: false,
+}
+
+function assertEnrichedPolicy(policy, apiPolicy) {
+  assert.deepEqual(
+    Object.fromEntries(Object.keys(apiPolicy).map((key) => [key, policy[key]])),
+    apiPolicy,
+  )
+  assert.equal(policy.module, 'compras')
+  assert.equal(policy.severity, 'critical')
 }
 
 test('combines accent-insensitive search and module filters', () => {
@@ -58,14 +67,34 @@ test('uses API records and enriches only returned policy codes', async (t) => {
   })
   const [policy, ...rest] = await getPolicies({ source: 'api', signal })
   assert.deepEqual(rest, [])
-  assert.deepEqual(
-    Object.fromEntries(Object.keys(sample).map((key) => [key, policy[key]])),
-    sample,
-  )
-  assert.equal(policy.module, 'compras')
-  assert.equal(policy.severity, 'critical')
+  assertEnrichedPolicy(policy, sample)
   assert.deepEqual(await getPolicies({ source: 'demo' }), demoPolicies)
   assert.equal(fetch.mock.callCount(), 1)
+})
+
+test('enriches a lowercase policy code while preserving the API fields', async (t) => {
+  const apiPolicy = { ...sample, code: 'r02' }
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ data: [apiPolicy] }),
+  )
+
+  const [policy] = await getPolicies({ source: 'api' })
+  assertEnrichedPolicy(policy, apiPolicy)
+})
+
+test('enriches a mixed-case policy code while preserving the API fields', async (t) => {
+  const apiPolicy = { ...sample, code: 'Pol-r02' }
+  const get = Map.prototype.get
+  // Catalog codes have one letter. Simulate a multi-letter key for this case.
+  t.mock.method(Map.prototype, 'get', function (key) {
+    return get.call(this, key === 'POL-R02' && this.has('R02') ? 'R02' : key)
+  })
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ data: [apiPolicy] }),
+  )
+
+  const [policy] = await getPolicies({ source: 'api' })
+  assertEnrichedPolicy(policy, apiPolicy)
 })
 
 test('rejects malformed payloads and duplicate identifiers', async (t) => {
@@ -82,6 +111,10 @@ test('rejects malformed payloads and duplicate identifiers', async (t) => {
     [{ ...sample, code: ' R02' }],
     [sample, { ...sample, name: 'Outra política' }],
     [sample, { ...sample, code: 'r02' }],
+    [
+      { ...sample, code: 'POL-R02' },
+      { ...sample, code: 'Pol-r02' },
+    ],
   ]) {
     data = invalid
     await assert.rejects(getPolicies({ source: 'api' }), {
