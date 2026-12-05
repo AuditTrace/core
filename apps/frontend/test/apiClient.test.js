@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { after, afterEach, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { createServer } from 'vite'
 import { validateApiBaseUrl } from '../scripts/validateApiBaseUrl.mjs'
+
+const execFileAsync = promisify(execFile)
+const validatorScript = fileURLToPath(
+  new URL('../scripts/validateApiBaseUrl.mjs', import.meta.url),
+)
 
 const frontendRoot = fileURLToPath(new URL('..', import.meta.url))
 const previousApiBaseUrl = process.env.VITE_API_BASE_URL
@@ -12,6 +19,7 @@ let vite
 let apiClient
 let ApiError
 let doesRouteRequireApi
+let matchInternalRoute
 let waitForApiReady
 
 before(async () => {
@@ -26,9 +34,8 @@ before(async () => {
   ;({ apiClient, ApiError } = await vite.ssrLoadModule(
     '/src/shared/api/apiClient.js',
   ))
-  ;({ doesRouteRequireApi, waitForApiReady } = await vite.ssrLoadModule(
-    '/src/shared/api/apiReadiness.js',
-  ))
+  ;({ doesRouteRequireApi, matchInternalRoute, waitForApiReady } =
+    await vite.ssrLoadModule('/src/shared/api/apiReadiness.js'))
   globalThis.location = { origin: 'http://localhost:5173' }
 })
 
@@ -455,4 +462,119 @@ test('doesRouteRequireApi preserves isolated previews and independent demo modes
     doesRouteRequireApi({ pathname: '/inexistente', search: '' }),
     false,
   )
+})
+
+test('route classification follows React Router matching for slashes and case', () => {
+  const requiresApi = [
+    ['/compras', ''],
+    ['/compras/', ''],
+    ['/compras//', ''],
+    ['/COMPRAS', ''],
+    ['/Compras///', ''],
+    ['/fornecedores//', ''],
+    ['/FORNECEDORES', ''],
+    ['/dashboard//', ''],
+    ['/Alertas/', ''],
+    ['/politicas-e-padroes///', ''],
+    ['/Auditoria//', '?fonte=api'],
+  ]
+  for (const [pathname, search] of requiresApi) {
+    assert.equal(
+      doesRouteRequireApi({ pathname, search }),
+      true,
+      `${pathname}${search} must wait for API readiness`,
+    )
+  }
+
+  const independent = [
+    ['/compras//', '', true],
+    ['/COMPRAS/', '', true],
+    ['/auditoria//', '', false],
+    ['/AUDITORIA', '', false],
+    ['/Dashboard//', '?fonte=demo', false],
+    ['/alertas///', '?fonte=demo', false],
+    ['/Politicas-E-Padroes/', '?fonte=demo', false],
+    ['/compras/extra', '', false],
+    ['//compras', '', false],
+    ['/inexistente//', '', false],
+    ['/', '', false],
+  ]
+  for (const [pathname, search, isIsolatedPurchasesDemo] of independent) {
+    assert.equal(
+      doesRouteRequireApi({ pathname, search, isIsolatedPurchasesDemo }),
+      false,
+      `${pathname}${search} must not wait for API readiness`,
+    )
+  }
+
+  assert.equal(matchInternalRoute('/Dashboard//'), '/dashboard')
+  assert.equal(matchInternalRoute('/ALERTAS/'), '/alertas')
+  assert.equal(
+    matchInternalRoute('/politicas-e-padroes///'),
+    '/politicas-e-padroes',
+  )
+  assert.equal(matchInternalRoute('/alertas/extra'), null)
+})
+
+test('validateApiBaseUrl messages never include the received value', () => {
+  const sensitive = [
+    'https://user:s3cr3t-pass@api.example.com/api',
+    'https://t0k3n-secret@api.example.com/api',
+    'https://api.example.com/api?token=t0k3n-secret',
+    'https://api.example.com/api#t0k3n-secret',
+    'http://s3cr3t-host.example.com/api',
+    'https://s3cr3t-host.example.com/t0k3n-secret',
+    'https://s3cr3t-host.example.com\\api',
+    'https:s3cr3t-host.example.com/api',
+  ]
+
+  for (const value of sensitive) {
+    assert.throws(
+      () => validateApiBaseUrl(value),
+      (error) => {
+        assert.match(error.message, /^VITE_API_BASE_URL /)
+        assert.doesNotMatch(error.message, /s3cr3t|t0k3n|example\.com/)
+        return true
+      },
+    )
+  }
+})
+
+test('validateApiBaseUrl CLI exits 1 without printing sensitive values', async () => {
+  const sensitive = [
+    'https://user:s3cr3t-pass@api.example.com/api',
+    'https://api.example.com/api?token=t0k3n-secret',
+    'https://s3cr3t-host.example.com/t0k3n-secret',
+  ]
+
+  for (const value of sensitive) {
+    await assert.rejects(
+      execFileAsync(process.execPath, [validatorScript], {
+        env: { ...process.env, VITE_API_BASE_URL: value },
+      }),
+      (error) => {
+        assert.equal(error.code, 1)
+        assert.equal(error.stdout, '')
+        assert.match(error.stderr, /VITE_API_BASE_URL /)
+        assert.doesNotMatch(
+          `${error.stdout}${error.stderr}`,
+          /s3cr3t|t0k3n|example\.com/,
+        )
+        return true
+      },
+    )
+  }
+
+  const { stdout, stderr } = await execFileAsync(
+    process.execPath,
+    [validatorScript],
+    {
+      env: {
+        ...process.env,
+        VITE_API_BASE_URL: 'https://audittrace-api.onrender.com/api',
+      },
+    },
+  )
+  assert.equal(stdout, '')
+  assert.equal(stderr, '')
 })
