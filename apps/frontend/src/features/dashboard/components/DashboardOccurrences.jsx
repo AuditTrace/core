@@ -16,13 +16,27 @@ import {
   CardHeader,
 } from '@/shared/components/ui/card'
 import { alertResultsUrl } from '../services/dashboardPresentation.js'
+import { DashboardIdentifiers } from './DashboardIdentifiers.jsx'
 
 export function DashboardOccurrence({
   alert,
   linked,
   showStatus = false,
   policyName,
+  showFullIdentifiers = false,
 }) {
+  const title = (
+    <span className="block min-w-0 flex-1 text-sm leading-snug font-semibold break-words text-text-primary">
+      {alert.title}
+    </span>
+  )
+  const severityBadge = (
+    <RiskBadge
+      label={getSeverityLabel(alert.severity)}
+      tone={getSeverityTone(alert.severity)}
+      className="shrink-0"
+    />
+  )
   const content = (
     <>
       <span
@@ -32,28 +46,33 @@ export function DashboardOccurrence({
         <Bell className="size-4" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-sm leading-snug font-semibold break-words text-text-primary">
-          {alert.title}
-        </span>
+        {showFullIdentifiers ? (
+          title
+        ) : (
+          <span className="flex items-start gap-2.5">
+            {title}
+            {severityBadge}
+          </span>
+        )}
         <span className="mt-1 block text-xs break-words text-text-secondary">
-          {alert.id} · {alert.policyCode}
+          {showFullIdentifiers && `${alert.id} · `}
+          {alert.policyCode}
           {policyName ? ` ${policyName}` : ''}
-          <span className="hidden sm:inline"> · {alert.subjectId}</span> ·{' '}
+          {showFullIdentifiers && (
+            <span className="hidden sm:inline"> · {alert.subjectId}</span>
+          )}
+          {' · '}
           <time dateTime={alert.createdAt ?? undefined}>
             {formatAlertDate(alert.createdAt)}
           </time>
           {showStatus && <> · {getStatusLabel(alert.status)}</>}
         </span>
       </span>
-      <RiskBadge
-        label={getSeverityLabel(alert.severity)}
-        tone={getSeverityTone(alert.severity)}
-        className="shrink-0"
-      />
+      {showFullIdentifiers && severityBadge}
     </>
   )
-  const rowClass = 'flex min-w-0 items-start gap-2.5 px-2 py-2.5'
-  return linked ? (
+  const rowClass = `flex min-w-0 items-start gap-2.5 px-2 ${showFullIdentifiers ? 'py-2.5' : 'pt-2.5 pb-1'}`
+  const row = linked ? (
     <Link
       to={`/alertas?aba=todos&busca=${encodeURIComponent(alert.id)}`}
       className={`${rowClass} rounded-md hover:bg-canvas focus-visible:outline-2`}
@@ -62,6 +81,22 @@ export function DashboardOccurrence({
     </Link>
   ) : (
     <article className={rowClass}>{content}</article>
+  )
+
+  if (showFullIdentifiers) return row
+
+  return (
+    <div>
+      {row}
+      <div className="mr-2 ml-[3.125rem] pb-2.5">
+        <DashboardIdentifiers
+          items={[
+            ['Alerta', alert.id],
+            ['Registro', alert.subjectId],
+          ]}
+        />
+      </div>
+    </div>
   )
 }
 
@@ -99,6 +134,7 @@ export function DashboardOccurrences({
                   alert={alert}
                   linked={linked}
                   showStatus={!compact}
+                  showFullIdentifiers={compact}
                   policyName={policyNames.get(alert.policyCode)}
                 />
               </li>
