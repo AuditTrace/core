@@ -6,7 +6,12 @@ import { SheetTrigger } from '@/shared/components/ui/sheet'
 import { IdentityMenu } from '@/app/layouts/components/IdentityMenu'
 import { NotificationsPopover } from '@/app/layouts/components/NotificationsPopover'
 
-function AppHeader({ isSidebarCollapsed, onToggleSidebar }) {
+function AppHeader({
+  isSidebarCollapsed,
+  onToggleSidebar,
+  notificationsQuery,
+  pathname,
+}) {
   const ToggleIcon = isSidebarCollapsed ? ChevronsRight : ChevronsLeft
 
   return (
@@ -48,7 +53,7 @@ function AppHeader({ isSidebarCollapsed, onToggleSidebar }) {
         </Link>
       </div>
       <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-        <NotificationsPopover />
+        <NotificationsPopover key={pathname} sharedQuery={notificationsQuery} />
         <IdentityMenu />
       </div>
     </header>

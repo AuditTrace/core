@@ -186,3 +186,59 @@ test('classifies cancellation while reading the response body', async () => {
 
   await assert.rejects(pendingRequest, { code: 'REQUEST_ABORTED' })
 })
+
+test('ends a read that never responds and allows a subsequent request', async () => {
+  globalThis.fetch = async (_url, { signal }) =>
+    new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), {
+        once: true,
+      })
+    })
+  const keepAlive = setTimeout(() => {}, 250)
+  try {
+    await assert.rejects(apiClient.get('/stalled', { timeoutMs: 10 }), {
+      code: 'REQUEST_TIMEOUT',
+    })
+  } finally {
+    clearTimeout(keepAlive)
+  }
+  globalThis.fetch = async () => Response.json({ data: 'retry' })
+  assert.equal(await apiClient.get('/stalled', { timeoutMs: 100 }), 'retry')
+})
+
+test('discard a late response after a new request replaces the old one', async () => {
+  const controller = new AbortController()
+  const first = Promise.withResolvers()
+  globalThis.fetch = async () => first.promise
+  const original = apiClient.get('/summary', {
+    signal: controller.signal,
+    timeoutMs: 8000,
+  })
+  const canceled = assert.rejects(original, { code: 'REQUEST_ABORTED' })
+  controller.abort()
+
+  globalThis.fetch = async () => Response.json({ data: 'new' })
+  assert.equal(await apiClient.get('/summary', { timeoutMs: 100 }), 'new')
+  first.resolve(Response.json({ data: 'outdated' }))
+  await canceled
+})
+
+test('the deadline also applies to a response body that never completes', async () => {
+  globalThis.fetch = async (_url, { signal }) => ({
+    status: 200,
+    text: () =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), {
+          once: true,
+        })
+      }),
+  })
+  const keepAlive = setTimeout(() => {}, 250)
+  try {
+    await assert.rejects(apiClient.get('/stalled-body', { timeoutMs: 10 }), {
+      code: 'REQUEST_TIMEOUT',
+    })
+  } finally {
+    clearTimeout(keepAlive)
+  }
+})

@@ -34,7 +34,7 @@ test('official demo API serves one seeded catalog and linked governance records'
     createApp({ demo: true, preparedDemoServices: services }),
   )
   try {
-    const [health, suppliers, purchases, alerts, events, policies] =
+    const [health, suppliers, purchases, alerts, events, policies, summary] =
       await Promise.all([
         request(server.base, '/api/health'),
         request(server.base, '/api/suppliers'),
@@ -42,6 +42,7 @@ test('official demo API serves one seeded catalog and linked governance records'
         request(server.base, '/api/alerts'),
         request(server.base, '/api/audit-events'),
         request(server.base, '/api/policies'),
+        request(server.base, '/api/dashboard/summary'),
       ])
     assert.equal(health.status, 200)
     assert.equal(health.headers.get('x-audittrace-persistence'), 'memory-demo')
@@ -49,6 +50,41 @@ test('official demo API serves one seeded catalog and linked governance records'
     assert.equal(purchases.body.data.length, 12)
     assert.equal(alerts.body.data.length, 3)
     assert.equal(events.body.data.length, 5)
+    for (const [index, event] of events.body.data.entries()) {
+      assert.equal(
+        event.previousEventId,
+        events.body.data[index - 1]?.id ?? null,
+      )
+    }
+    assert.equal(summary.status, 200)
+    assert.equal(summary.body.data.source, 'memory-demo')
+    const pending = purchases.body.data.filter(
+      ({ status }) => status === 'pending_approval',
+    )
+    assert.deepEqual(summary.body.data.purchases, {
+      total: purchases.body.data.length,
+      byStatus: { pending_approval: pending.length, approved: 4, rejected: 2 },
+      pendingAmountCents: String(
+        pending.reduce((total, { amountCents }) => total + amountCents, 0),
+      ),
+    })
+    assert.equal(summary.body.data.suppliers.total, suppliers.body.data.length)
+    assert.equal(summary.body.data.suppliers.critical, 3)
+    assert.equal(summary.body.data.alerts.open, alerts.body.data.length)
+    for (const { code, evidenceCoverage } of summary.body.data.alerts
+      .byPolicy) {
+      const occurrences = alerts.body.data.filter(
+        ({ policyCode }) => policyCode === code,
+      )
+      const linked = occurrences.filter(
+        ({ evidenceAvailable }) => evidenceAvailable,
+      )
+      assert.deepEqual(evidenceCoverage, {
+        numerator: linked.length,
+        denominator: occurrences.length,
+        ratio: occurrences.length ? linked.length / occurrences.length : null,
+      })
+    }
     const evidence = await services.auditService.listEvidence()
     assert.equal(evidence.length, 3)
     for (const alert of alerts.body.data) {
@@ -63,10 +99,11 @@ test('official demo API serves one seeded catalog and linked governance records'
         events.body.data.some(({ id }) => id === linked[0].auditEventId),
       )
     }
-    const [next, detail, withEvidence] = await Promise.all([
+    const [next, detail, withEvidence, snapshot] = await Promise.all([
       request(server.base, '/api/alerts/next'),
       request(server.base, `/api/alerts/${alerts.body.data[0].id}`),
       request(server.base, '/api/alerts?evidenceAvailable=true'),
+      request(server.base, '/api/alerts/queue/snapshot'),
     ])
     assert.equal(next.body.data.id, alerts.body.data[0].id)
     assert.deepEqual(
@@ -78,6 +115,7 @@ test('official demo API serves one seeded catalog and linked governance records'
       alerts.body.data[0].evidenceIds,
     )
     assert.equal(withEvidence.body.data.length, 3)
+    assert.deepEqual(snapshot.body.data, { count: 3, head: next.body.data })
     assert.ok(policies.body.data.length >= 4)
     assert.ok(
       purchases.body.data.every(({ supplierId }) =>
@@ -97,6 +135,17 @@ test('official demo API serves one seeded catalog and linked governance records'
     )
     assert.equal(analysis.body.data.dependencies.length, 9)
     assert.ok(analysis.body.data.cycles.length > 0)
+    const r04 = await request(
+      server.base,
+      `/api/suppliers/${ids.supplierIds.nexora}/risk-checks`,
+      'POST',
+      {},
+    )
+    assert.ok(
+      r04.body.data.findings.some(
+        ({ policyCode, path }) => policyCode === 'R04' && path.length > 2,
+      ),
+    )
     const r03 = await request(
       server.base,
       `/api/suppliers/${ids.supplierIds.datashield}/risk-checks`,
@@ -122,6 +171,15 @@ test('official demo API serves one seeded catalog and linked governance records'
       alerts.body.data[0].evidenceIds,
     )
     assert.equal(review.body.data.alert.evidenceAvailable, true)
+    assert.equal(
+      review.body.data.auditEvent.previousEventId,
+      events.body.data.at(-1).id,
+    )
+    const remaining = await request(server.base, '/api/alerts/queue/snapshot')
+    assert.deepEqual(remaining.body.data, {
+      count: 2,
+      head: alerts.body.data[1],
+    })
   } finally {
     await server.close()
   }
@@ -230,6 +288,7 @@ test('integrated demo rejects incomplete services rather than using defaults', a
     'supplierService',
     'alertsService',
     'auditService',
+    'dashboardService',
   ]) {
     assert.throws(
       () =>
@@ -240,6 +299,20 @@ test('integrated demo rejects incomplete services rather than using defaults', a
       /Incomplete integrated demo composition/,
     )
   }
+  assert.throws(
+    () =>
+      createApp({
+        demo: true,
+        preparedDemoServices: {
+          ...services,
+          alertsService: {
+            ...services.alertsService,
+            getReviewQueueSnapshot: null,
+          },
+        },
+      }),
+    /Incomplete integrated demo composition: alertsService/,
+  )
   assert.throws(
     () =>
       createApp({
@@ -262,7 +335,7 @@ test('integrated demo rejects incomplete services rather than using defaults', a
   )
 })
 
-test('confirmed alert review survives a subsequent evidence read failure', async () => {
+test('the HTTP controller reuses the evidence projection from the prepared alert service', async () => {
   const { services } = await createSeededDemoServices()
   const initialAlerts = await services.alertsService.listAlerts()
   const initialEvents = await services.auditService.listAuditEvents()
@@ -274,7 +347,9 @@ test('confirmed alert review survives a subsequent evidence read failure', async
         auditService: {
           ...services.auditService,
           async listEvidence() {
-            throw new Error('Injected evidence read failure')
+            assert.fail(
+              'The HTTP controller must not read evidence a second time.',
+            )
           },
         },
       },
@@ -288,11 +363,15 @@ test('confirmed alert review survives a subsequent evidence read failure', async
       {
         actorId: 'USR-001',
         decision: 'acknowledged',
-        justification: 'Revisão confirmada antes da falha de leitura.',
+        justification: 'Vínculos conferidos na revisão.',
       },
     )
     assert.equal(review.status, 200)
     assert.equal(review.body.data.alert.status, 'Reviewed')
+    assert.deepEqual(
+      review.body.data.alert.evidenceIds,
+      initialAlerts[0].evidenceIds,
+    )
     assert.equal(
       (await services.auditService.listAuditEvents()).length,
       initialEvents.length + 1,

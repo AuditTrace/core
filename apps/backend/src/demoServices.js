@@ -1,3 +1,4 @@
+import { createDemoAlertViews } from './demoAlertViews.js'
 import {
   createAlertQueue,
   createAlertsService,
@@ -8,6 +9,7 @@ import {
   createInMemoryAuditRepository,
   createInMemoryEvidenceRepository,
 } from './features/audit/index.js'
+import { createDashboardService } from './features/dashboard/index.js'
 import {
   createDemoActorDirectory,
   createMemoryPurchaseStore,
@@ -21,6 +23,7 @@ import {
 export function createDemoServices({
   createAlertRepository = createInMemoryAlertRepository,
   auditRepository = createInMemoryAuditRepository(),
+  evidenceRepository = createInMemoryEvidenceRepository(),
   alertQueue = createAlertQueue(),
   supplierRepository = createSupplierRepository(),
   supplierClock,
@@ -30,7 +33,7 @@ export function createDemoServices({
   const actorDirectory = createDemoActorDirectory()
   const auditService = createAuditService({
     auditRepository,
-    evidenceRepository: createInMemoryEvidenceRepository(),
+    evidenceRepository,
   })
   const supplierService = createSupplierService(supplierRepository, {
     clock: supplierClock,
@@ -70,6 +73,10 @@ export function createDemoServices({
     auditWriter: auditService,
   })
 
+  const alertViews = createDemoAlertViews(
+    { ...alertsService, reviewAlert },
+    auditService,
+  )
   const purchaseService = createPurchaseService({
     repository: {
       ...purchaseRepository,
@@ -104,7 +111,7 @@ export function createDemoServices({
         : input.evidenceData
       return auditService.appendAuditEvent({ ...input, evidenceData })
     },
-    listAlerts: alertsService.listAlerts,
+    listAlerts: alertViews.listAlerts,
     listAuditEvents: auditService.listAuditEvents,
     async runInTransaction(callback) {
       const operations = []
@@ -159,9 +166,17 @@ export function createDemoServices({
   }
 
   return {
+    dashboardService: serialize(
+      createDashboardService({
+        purchaseService,
+        supplierService,
+        alertsService: alertViews,
+        auditService,
+      }),
+    ),
     purchaseService: serialize(purchaseService),
     supplierService: serialize(supplierService),
-    alertsService: serialize({ ...alertsService, reviewAlert }),
+    alertsService: serialize({ ...alertsService, ...alertViews }),
     auditService: serialize(auditService),
   }
 }

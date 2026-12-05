@@ -1,8 +1,8 @@
 # Base demonstrativa integrada
 
-Na sessão inicial há 12 compras, 8 fornecedores, 7 avaliações, 9 dependências, 3 alertas e 3 evidências vinculadas aos alertas e aos respectivos eventos de auditoria. O instante de `now` referencia as datas fictícias; o relógio operacional de Fornecedores avança separadamente e pode ser injetado em testes. A composição rejeita serviços demonstrativos incompletos antes de montar as rotas, sem recorrer aos serviços padrão ou ao Supabase remoto.
+Na sessão inicial há 12 compras, 8 fornecedores, 7 avaliações, 9 dependências, 3 alertas, 5 eventos de auditoria e 3 evidências vinculadas aos alertas e aos respectivos eventos. O instante de `now` referencia as datas fictícias; o relógio operacional de Fornecedores avança separadamente e pode ser injetado em testes. A composição rejeita serviços demonstrativos incompletos antes de montar as rotas, sem recorrer aos serviços padrão ou ao Supabase remoto.
 
-As rotas demonstrativas de leitura de Alertas projetam `evidenceIds` e `evidenceAvailable` a partir de `auditService.listEvidence()`, sem alterar o serviço compartilhado nem duplicar registros. Alertas novos sem evidência continuam com lista vazia. A fonte oficial dos vínculos é Auditoria; o modo padrão não recebe essa projeção.
+Alertas, Compras e Dashboard compartilham a projeção de `evidenceIds` e `evidenceAvailable` a partir de `auditService.listEvidence()`. Alertas novos sem evidência continuam com lista vazia. Na revisão, os vínculos são lidos antes da mutação, no mesmo executor que coordena a FIFO.
 
 `createSeededDemoServices()` em [scenarios.js](./scenarios.js) cria uma composição nova com `createDemoServices()` e `createSupplierRepository([])`. Não aceita repositories externos, não lê `.env` e não importa o cliente Supabase. Os registros são criados exclusivamente pelos serviços públicos de Compras e Fornecedores; Alertas e Auditoria recebem apenas os efeitos que esses casos de uso realmente produzem. Não há fallback para banco ou dados legados.
 
@@ -43,7 +43,7 @@ Na raiz deste worktree, execute `npm run dev:backend:demo` e, em outro terminal,
 
 Para reiniciar a apresentação, encerre somente o processo do backend demonstrativo e execute `npm run dev:backend:demo` novamente. O servidor cria novos repositories vazios, sem acumular registros da sessão anterior nem apagar dados persistidos. O resultado do inicializador fornece `services` e os IDs efetivos. A API padrão sem `--demo` não deve ser usada para validar esta base. Não chame o inicializador com serviços ou repositories de Supabase.
 
-As rotas de Compras, Fornecedores, Alertas, Auditoria e Políticas foram verificadas pela API oficial com a mesma sessão. `app.js` e `server.js` contêm apenas a injeção da composição demonstrativa e a inicialização antes de `listen`. Não foi necessário alterar `demoServices.js`, Dashboard, serviços de negócio, schemas ou contratos HTTP. O Dashboard atual ainda mostra indicadores estáticos divergentes da API (5 compras e 7 alertas na prévia conferida, contra 12 e 3); Victória deve ajustar o consumo, sem atribuir esses números à nova base.
+As rotas de Compras, Fornecedores, Alertas, Auditoria, Políticas e Dashboard consultam a mesma sessão. Abra `/dashboard` com a API demonstrativa em execução para conferir os indicadores de `GET /api/dashboard/summary` e o recorte coordenado de `GET /api/alerts/queue/snapshot`.
 
 ## Roteiro curto
 

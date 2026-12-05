@@ -170,6 +170,7 @@ function parseListQuery(query = {}) {
  *   alertsService: {
  *     listAlerts: (params?: { filters?: object, sort?: Array<object> }) => Promise<object[]>,
  *     peekNextAlert: () => Promise<object | null>,
+ *     getReviewQueueSnapshot: () => Promise<{ count: number, head: object | null }>,
  *     getAlert: (params: { alertId: string }) => Promise<object>,
  *     reviewAlert: (params: {
  *       alertId: string,
@@ -203,10 +204,21 @@ export function createAlertController({ alertsService }) {
       const nextAlert = await alertsService.peekNextAlert()
       if (!nextAlert) {
         return next(
-          createApiError('NOT_FOUND', 'No pending alerts in the FIFO queue.'),
+          createApiError('NOT_FOUND', 'No pending alerts in the FIFO queue.', {
+            details: { reason: 'ALERT_QUEUE_EMPTY' },
+          }),
         )
       }
       return sendSuccess(response, nextAlert)
+    } catch (error) {
+      return next(mapDomainError(error))
+    }
+  }
+
+  async function getReviewQueueSnapshot(_request, response, next) {
+    try {
+      response.set('Cache-Control', 'no-store')
+      return sendSuccess(response, await alertsService.getReviewQueueSnapshot())
     } catch (error) {
       return next(mapDomainError(error))
     }
@@ -253,6 +265,7 @@ export function createAlertController({ alertsService }) {
   return {
     listAlerts,
     getNextAlert,
+    getReviewQueueSnapshot,
     getAlertById,
     reviewAlert,
   }

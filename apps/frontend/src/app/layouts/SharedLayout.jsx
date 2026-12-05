@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
-import { Outlet } from 'react-router'
+import { Outlet, useLocation } from 'react-router'
 import { AppHeader } from '@/app/layouts/components/AppHeader'
 import { AppSidebar } from '@/app/layouts/components/AppSidebar'
 import { Breadcrumbs } from '@/app/layouts/components/Breadcrumbs'
+import { useDashboardQuery } from '@/features/dashboard'
 import { Sheet, SheetContent, SheetTitle } from '@/shared/components/ui/sheet'
 
 const SIDEBAR_STORAGE_KEY = 'audittrace-sidebar-collapsed'
+const pendingAlertsQuery = { status: 'loading' }
 
 function getInitialSidebarCollapsed() {
   try {
@@ -16,6 +18,22 @@ function getInitialSidebarCollapsed() {
 }
 
 function SharedLayout() {
+  const { pathname, search } = useLocation()
+  const isDashboard = /^\/dashboard\/?$/i.test(pathname)
+  const isAlerts = /^\/alertas\/?$/i.test(pathname)
+  const source =
+    new URLSearchParams(search).get('fonte') === 'demo' ? 'fixture' : 'api'
+  const dashboard = useDashboardQuery(isDashboard ? source : null, pathname)
+  const [alertsQuery, setAlertsQuery] = useState(null)
+  let notificationsQuery = null
+  if (isDashboard && source === 'api') {
+    notificationsQuery = {
+      ...dashboard,
+      data: dashboard.data?.recentOpenAlerts,
+    }
+  } else if (isAlerts && alertsQuery?.source !== 'fixture') {
+    notificationsQuery = alertsQuery ?? pendingAlertsQuery
+  }
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
     getInitialSidebarCollapsed,
   )
@@ -56,6 +74,8 @@ function SharedLayout() {
         <AppHeader
           isSidebarCollapsed={isSidebarCollapsed}
           onToggleSidebar={toggleSidebar}
+          notificationsQuery={notificationsQuery}
+          pathname={pathname}
         />
 
         <div className="flex flex-1">
@@ -67,7 +87,9 @@ function SharedLayout() {
             className="mx-auto w-full max-w-[1600px] min-w-0 flex-1 scroll-mt-(--app-header-height) px-4 py-4 sm:px-6 lg:px-8 lg:py-5"
           >
             <Breadcrumbs className="mb-5" />
-            <Outlet />
+            <Outlet
+              context={{ dashboard, reportAlertsQuery: setAlertsQuery }}
+            />
           </main>
         </div>
       </div>

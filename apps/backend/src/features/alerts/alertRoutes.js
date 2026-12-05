@@ -2,12 +2,13 @@ import { Router } from 'express'
 
 /**
  * Cria o roteador Express da feature `alerts` (`/api/alerts`).
- * A rota `/next` é registrada antes de `/:alertId` para evitar ambiguidade.
+ * As rotas fixas da fila são registradas antes de `/:alertId`.
  *
  * @param {{
  *   alertController: {
  *     listAlerts: Function,
  *     getNextAlert: Function,
+ *     getReviewQueueSnapshot: Function,
  *     getAlertById: Function,
  *     reviewAlert: Function
  *   }
@@ -23,6 +24,7 @@ export function createAlertRoutes({ alertController }) {
 
   router.get('/', alertController.listAlerts)
   router.get('/next', alertController.getNextAlert)
+  router.get('/queue/snapshot', alertController.getReviewQueueSnapshot)
   router.get('/:alertId', alertController.getAlertById)
   router.post('/:alertId/reviews', alertController.reviewAlert)
 

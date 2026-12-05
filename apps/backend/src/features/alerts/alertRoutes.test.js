@@ -497,8 +497,9 @@ async function runAlertRoutesTests() {
     const emptyNextPayload = await emptyNextRes.json()
     assert(
       emptyNextRes.status === 404 &&
-        emptyNextPayload.error?.code === 'NOT_FOUND',
-      'Empty FIFO queue on /next must return 404 NOT_FOUND',
+        emptyNextPayload.error?.code === 'NOT_FOUND' &&
+        emptyNextPayload.error.details?.reason === 'ALERT_QUEUE_EMPTY',
+      'Empty FIFO queue on /next must return a structured 404 NOT_FOUND',
     )
   } finally {
     await reviewServer.close()

@@ -1,4 +1,12 @@
-import { ApiError, apiClient } from '@/shared/api/apiClient'
+import {
+  API_READ_TIMEOUT_MS,
+  ApiError,
+  apiClient,
+} from '@/shared/api/apiClient'
+import {
+  isValidAlertListPayload,
+  isValidAlertPayload,
+} from '../utils/alertPresentation.js'
 
 /**
  * Valida que `alertId` é uma string não vazia antes de montar a URL da API.
@@ -63,17 +71,72 @@ export function fetchAlerts({ filters = {}, sort, signal } = {}) {
       sort: serializeSort(sort),
     },
     signal,
+    timeoutMs: API_READ_TIMEOUT_MS,
   })
+}
+
+export async function fetchOpenAlerts({ signal } = {}) {
+  const alerts = await fetchAlerts({ filters: { status: 'Open' }, signal })
+  if (!isValidAlertListPayload(alerts)) {
+    throw new ApiError({
+      code: 'UNEXPECTED_RESPONSE',
+      message: 'Invalid alerts list.',
+    })
+  }
+  return alerts
 }
 
 /**
  * Consulta o próximo alerta pendente na cabeça da fila FIFO sem removê-lo.
  *
  * @param {{ signal?: AbortSignal }} [options]
- * @returns {Promise<object>}
+ * @returns {Promise<object | null>} null quando a API confirma que a fila está vazia.
  */
-export function fetchNextAlert({ signal } = {}) {
-  return apiClient.get('/alerts/next', { signal })
+export async function fetchNextAlert({ signal } = {}) {
+  let alert
+  try {
+    alert = await apiClient.get('/alerts/next', {
+      signal,
+      timeoutMs: API_READ_TIMEOUT_MS,
+    })
+  } catch (error) {
+    // O Express também devolve 404 NOT_FOUND quando a rota não está montada.
+    if (
+      error.status === 404 &&
+      error.code === 'NOT_FOUND' &&
+      error.details?.reason === 'ALERT_QUEUE_EMPTY'
+    ) {
+      return null
+    }
+    throw error
+  }
+
+  if (!isValidAlertPayload(alert)) {
+    throw new ApiError({
+      code: 'UNEXPECTED_RESPONSE',
+      message: 'Invalid review queue head.',
+    })
+  }
+  return alert
+}
+
+export async function fetchReviewQueueSnapshot({ signal } = {}) {
+  const snapshot = await apiClient.get('/alerts/queue/snapshot', {
+    signal,
+    timeoutMs: API_READ_TIMEOUT_MS,
+  })
+  const { count, head } = snapshot ?? {}
+  if (
+    !Number.isSafeInteger(count) ||
+    count < 0 ||
+    (count === 0 ? head !== null : !isValidAlertPayload(head))
+  ) {
+    throw new ApiError({
+      code: 'UNEXPECTED_RESPONSE',
+      message: 'Invalid review queue snapshot.',
+    })
+  }
+  return snapshot
 }
 
 /**

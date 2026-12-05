@@ -107,6 +107,6 @@ Os repositories expõem objetos de aplicação em inglês e não deixam controll
 5. Se `purchase_orders.approver_id` continuará como compatibilidade/projeção após adotar o histórico oficial de aprovações.
 6. Sentido e tipos de aresta de dependência, critério de risco R04 e política para evidências múltiplas.
 7. Confirmar com a equipe o escopo global da raiz única, a ordenação por `sequence_number` e a estratégia de serialização do append concorrente; a feature segue o schema aplicado e sua serialização atual é local à instância.
-8. Se `alerts.evidence_available` será derivado ou mantido; `evidence` permanece entidade própria.
+8. A disponibilidade usa os registros de `evidence` com `alert_id` do alerta. O contrato da Migration 5 prevê sincronizar `alerts.evidence_available` com esses vínculos. O demo integrado deriva a mesma informação na leitura, sem depender da migration.
 9. Política de exclusão/retenção, elegibilidade da FIFO, estados de revisão e semântica das decisões de alerta.
 10. Limite máximo de `amountCents`, aceitação de compra sem fornecedor e regra de valor zero.

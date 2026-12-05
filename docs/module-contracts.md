@@ -54,6 +54,7 @@ No demo integrado, Compras consulta essa mesma instância. O adaptador converte 
 | `createAlert(input, { transaction? } = {})`                    | Entrada candidata: `{ policyCode, subjectId, subjectType?, subjectName?, title, description?, severity?, evidenceIds? }`; retorna `Promise<Alert>`. | `VALIDATION_ERROR`, `PERSISTENCE_ERROR`. Persiste alerta e enfileira após confirmação. Campos e estados permitidos não estão aprovados. Pode receber contexto transacional opaco de quem coordena o caso de uso.                                  |
 | `listAlerts({ filters } = {})`                                 | Retorna `Promise<Alert[]>`.                                                                                                                         | `VALIDATION_ERROR`, `PERSISTENCE_ERROR`. Filtros de leitura não alteram FIFO.                                                                                                                                                                     |
 | `peekNextAlert()`                                              | Retorna `Promise<Alert>` ou `null`.                                                                                                                 | Erro de persistência se não puder carregar/reidratar. Não remove da fila.                                                                                                                                                                         |
+| `getReviewQueueSnapshot()`                                     | Retorna `Promise<{ count: number, head: Alert \| null }>`.                                                                                          | A composição executa a leitura do início ao fim no mesmo coordenador de gravações. Reutiliza `peekNextAlert` e a visão da fila existente.                                                                                                         |
 | `reviewAlert({ alertId, actorId, decision?, justification? })` | Retorno candidato: `Promise<{ alert, auditEvent }>`; formato final depende das decisões pendentes.                                                  | `NOT_FOUND`, `VALIDATION_ERROR`, `CONFLICT`, `PERSISTENCE_ERROR`. Persiste revisão e evento e atualiza FIFO após confirmação. Restrição a revisar apenas a cabeça, estados, decisão e justificativa obrigatória não são definidos neste contrato. |
 
 ### Banco, auditoria e evidências (`audit`)
@@ -71,9 +72,15 @@ Os repositories desta feature mapeiam as colunas de `audit_events` e `evidence` 
 
 ### Dashboard e composição (`dashboard`)
 
-| Função                  | Parâmetros e retorno                                                    | Erros, efeitos e dependências                                                                                                                            |
-| ----------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `getDashboardSummary()` | Retorno `Promise<DashboardSummary>`; formato dos indicadores a alinhar. | `PERSISTENCE_ERROR`. Somente leitura; depende das interfaces públicas de consulta ou de repository de leitura próprio, nunca dos internals das features. |
+| Função                  | Parâmetros e retorno                                                                 | Erros, efeitos e dependências                                                                                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getDashboardSummary()` | Retorna `Promise<DashboardSummary>` conforme [api-contracts.md](./api-contracts.md). | Consulta `listPurchases`, `listSuppliers`, `listPolicies`, `listAuditEvents` e a mesma projeção `listAlerts` usada pelas rotas da Central. Propaga falhas de leitura. |
+
+No demo integrado, a projeção de Alertas deriva `evidenceIds` e `evidenceAvailable` de `listEvidence` (Auditoria), usando somente registros com `alertId` igual ao ID do alerta. A projeção é instanciada em `createDemoServices` e também serve consultas de detalhe, cabeça e recorte da fila e rastreabilidade de compras. Na revisão, a leitura das evidências termina antes da primeira gravação, no mesmo executor. Os eventos estruturados de R01/R02 permanecem na trilha de auditoria.
+
+A composição demonstrativa inicializada em `server.js` é entregue pronta a `createApp`. A validação inclui `alertsService.getReviewQueueSnapshot` e `dashboardService.getDashboardSummary`. O repository Supabase de Alertas é exportado pela feature, com a composição persistida pendente.
+
+`createDemoServices` serializa `getDashboardSummary()` uma vez na fila de execução compartilhada pelas rotas. A função chama as operações públicas das instâncias subjacentes dentro dessa execução, sem readquirir a fila a cada consulta. Isso mantém compras, alertas, revisão, fornecedores e auditoria no mesmo recorte de uma instância Express. Uma futura composição persistida precisa oferecer uma leitura consistente no seu próprio limite de persistência.
 
 ## Dependências permitidas
 
@@ -126,6 +133,6 @@ O controller chama `changePurchaseAmount`. A feature `purchases` verifica o esta
 6. Gatilhos de execução de R03/R04 e política de deduplicação.
 7. Se a lista ligada é global ou por compra/entidade e como ordenar/reconstruir eventos.
 8. Ordenação persistida da FIFO, revisão fora da cabeça, decisão e justificativa.
-9. Métricas e formato de `DashboardSummary`.
+9. Composição persistida para `DashboardSummary` com consistência entre consultas.
 10. Limite de `amountCents`, aceitação de zero, campos opcionais e forma de seleção do ator simulado.
 11. Estratégia transacional Supabase/PostgreSQL e interface do contexto `transaction`.

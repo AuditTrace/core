@@ -11,6 +11,7 @@ import {
   createSupabaseAuditRepository,
   createSupabaseEvidenceRepository,
 } from './features/audit/index.js'
+import { createDashboardRouter } from './features/dashboard/index.js'
 import { createPurchasesRouter } from './features/purchases/index.js'
 import {
   createSupplierRepository,
@@ -64,8 +65,15 @@ const demoServiceMethods = {
     'runSupplierRiskChecks',
     'listPolicies',
   ],
-  alertsService: ['listAlerts', 'peekNextAlert', 'getAlert', 'reviewAlert'],
+  alertsService: [
+    'listAlerts',
+    'peekNextAlert',
+    'getReviewQueueSnapshot',
+    'getAlert',
+    'reviewAlert',
+  ],
   auditService: ['listAuditEvents', 'createEvidence', 'listEvidence'],
+  dashboardService: ['getDashboardSummary'],
 }
 
 function validateDemoServices(services) {
@@ -78,61 +86,6 @@ function validateDemoServices(services) {
     }
   }
   return services
-}
-
-function createDemoAlertsView({ alertsService, auditService }) {
-  function project(alert, evidenceByAlert) {
-    if (!alert) return alert
-    const evidenceIds = [...(evidenceByAlert.get(alert.id) ?? [])]
-    return {
-      ...alert,
-      evidenceIds,
-      evidenceAvailable: evidenceIds.length > 0,
-    }
-  }
-
-  async function evidenceByAlert() {
-    const evidence = await auditService.listEvidence()
-    const byAlert = new Map()
-    for (const item of evidence) {
-      if (!item.alertId) continue
-      const ids = byAlert.get(item.alertId) ?? new Set()
-      ids.add(item.id)
-      byAlert.set(item.alertId, ids)
-    }
-    return byAlert
-  }
-
-  return {
-    ...alertsService,
-    async listAlerts(...args) {
-      const alerts = await alertsService.listAlerts(...args)
-      const links = await evidenceByAlert()
-      return alerts.map((alert) => project(alert, links))
-    },
-    async getAlert(...args) {
-      const alert = await alertsService.getAlert(...args)
-      return project(alert, await evidenceByAlert())
-    },
-    async peekNextAlert(...args) {
-      const alert = await alertsService.peekNextAlert(...args)
-      return project(alert, await evidenceByAlert())
-    },
-    async reviewAlert(...args) {
-      const result = await alertsService.reviewAlert(...args)
-      try {
-        return {
-          ...result,
-          alert: project(result.alert, await evidenceByAlert()),
-        }
-      } catch {
-        // The review and FIFO update already succeeded. Do not report a false
-        // failure that could prompt a duplicate submission.
-        console.warn('Demo alert review completed; evidence projection failed.')
-        return result
-      }
-    },
-  }
 }
 
 function createApp({
@@ -182,10 +135,8 @@ function createApp({
   })
 
   if (demoServices) {
-    const { purchaseService } = demoServices
-    const alertController = createAlertController({
-      alertsService: createDemoAlertsView(demoServices),
-    })
+    const { purchaseService, alertsService } = demoServices
+    const alertController = createAlertController({ alertsService })
     app.use('/api/purchases', createPurchasesRouter(purchaseService))
     app.use('/api/alerts', createAlertRoutes({ alertController }))
   }
@@ -200,6 +151,10 @@ function createApp({
     }),
   )
 
+  app.use(
+    '/api/dashboard',
+    createDashboardRouter(demoServices?.dashboardService),
+  )
   app.use('/api', createSupplierRoutes(resolvedSupplierService))
   app.use(apiNotFoundHandler)
   app.use(apiErrorHandler)

@@ -72,6 +72,25 @@ export function getDecisionLabel(decision) {
   return safeLookup(DECISION_LABELS, decision, decision || '—')
 }
 
+export function getReviewQueueErrorMessage(error) {
+  if (error?.code === 'REQUEST_TIMEOUT') {
+    return 'A API não respondeu a tempo ao consultar a fila de revisão.'
+  }
+  if (
+    error?.code === 'NETWORK_ERROR' ||
+    error?.code === 'RESPONSE_READ_ERROR'
+  ) {
+    return 'Falha de comunicação com a API ao consultar a fila de revisão.'
+  }
+  if (error?.status === 404) {
+    return 'A rota da fila de revisão não está disponível nesta API.'
+  }
+  if (error?.status === 503) {
+    return 'O serviço da fila de revisão está temporariamente indisponível.'
+  }
+  return 'Não foi possível consultar a fila de revisão.'
+}
+
 function isNonEmptyString(value) {
   return typeof value === 'string' && value.trim().length > 0
 }
@@ -174,6 +193,17 @@ function compareTimestamps(aValue, bValue, direction = 'asc') {
   return direction === 'desc' ? timeB - timeA : timeA - timeB
 }
 
+export function selectRecentOpenAlerts(alerts) {
+  return alerts
+    .filter(({ status }) => status === 'Open')
+    .sort(
+      (a, b) =>
+        compareTimestamps(a.createdAt, b.createdAt, 'desc') ||
+        a.id.localeCompare(b.id, 'en'),
+    )
+    .slice(0, 4)
+}
+
 export function formatAlertDate(isoString) {
   const timestamp = parseTimestamp(isoString)
   if (timestamp === null) {
@@ -194,7 +224,7 @@ export function applyVisualAlertFilters(alerts = [], filters = {}) {
   const {
     tab = 'todos',
     severity = 'all',
-    policy = 'all',
+    policy = null,
     status = 'all',
     evidence = 'all',
     search = '',
@@ -219,7 +249,7 @@ export function applyVisualAlertFilters(alerts = [], filters = {}) {
     if (severity !== 'all' && alert.severity !== severity) {
       return false
     }
-    if (policy !== 'all' && alert.policyCode !== policy) {
+    if (policy !== null && alert.policyCode !== policy) {
       return false
     }
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { useOutletContext, useSearchParams } from 'react-router'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -38,6 +38,7 @@ import { useIdentityStore } from '@/shared/stores/identityStore'
 import { AlertDetailSheet } from '../components/AlertDetailSheet'
 import { AlertReviewDialog } from '../components/AlertReviewDialog'
 import { DEMO_ALERTS } from '../mocks/demoAlerts'
+import { fetchAlerts, fetchNextAlert } from '../services/alertsApi'
 import {
   EVIDENCE_FILTER_OPTIONS,
   SEVERITY_LABELS,
@@ -46,6 +47,7 @@ import {
   applyVisualAlertFilters,
   formatAlertDate,
   getDecisionLabel,
+  getReviewQueueErrorMessage,
   getSeverityLabel,
   getSeverityTone,
   getStatusLabel,
@@ -54,9 +56,13 @@ import {
 } from '../utils/alertPresentation'
 
 const VALID_TABS = new Set(['fila', 'todos', 'revisados'])
-const FIFO_HEAD_TIMEOUT_MS = 8000
 const VALID_SEVERITIES = new Set(['all', ...Object.keys(SEVERITY_LABELS)])
-const VALID_POLICIES = new Set(['all', 'R01', 'R02', 'R03', 'R04'])
+const POLICY_LABELS = new Map([
+  ['R01', 'R01 — Valor pós-aprovação'],
+  ['R02', 'R02 — Autoaprovação'],
+  ['R03', 'R03 — Avaliação fornecedor'],
+  ['R04', 'R04 — Cadeia de risco'],
+])
 const VALID_STATUSES = new Set(['all', ...Object.keys(STATUS_LABELS)])
 const VALID_EVIDENCE_FILTERS = new Set(
   EVIDENCE_FILTER_OPTIONS.map((opt) => opt.value),
@@ -69,6 +75,8 @@ function sanitizeParam(value, validSet, fallback) {
 
 function translateApiError(error, fallbackMessage) {
   switch (error?.code) {
+    case 'REQUEST_TIMEOUT':
+      return 'A API não respondeu a tempo. Tente consultar os alertas novamente.'
     case 'NETWORK_ERROR':
       return 'Não foi possível conectar ao servidor da API.'
     case 'NOT_FOUND':
@@ -91,6 +99,7 @@ function translateApiError(error, fallbackMessage) {
 
 function AlertsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const { reportAlertsQuery } = useOutletContext()
   const selectedActorId = useIdentityStore((state) => state.selectedActorId)
 
   const activeTab = sanitizeParam(searchParams.get('aba'), VALID_TABS, 'fila')
@@ -99,11 +108,7 @@ function AlertsPage() {
     VALID_SEVERITIES,
     'all',
   )
-  const policyFilter = sanitizeParam(
-    searchParams.get('politica'),
-    VALID_POLICIES,
-    'all',
-  )
+  const policyFilter = searchParams.get('politica')?.trim() || null
   const statusFilter = sanitizeParam(
     searchParams.get('status'),
     VALID_STATUSES,
@@ -174,17 +179,12 @@ function AlertsPage() {
     nextHeadRequestIdRef.current += 1
     const currentHeadRequestId = nextHeadRequestIdRef.current
 
-    let timedOut = false
-    const timeoutId = setTimeout(() => {
-      timedOut = true
-      controller.abort()
-    }, FIFO_HEAD_TIMEOUT_MS)
-
     setHeadLoading(true)
     setHeadError('')
+    setApiHeadAlertId(null)
 
     try {
-      const nextHead = await apiClient.get('/alerts/next', {
+      const nextHead = await fetchNextAlert({
         signal: controller.signal,
       })
 
@@ -195,8 +195,7 @@ function AlertsPage() {
         return
       }
 
-      setApiHeadAlertId(isValidAlertPayload(nextHead) ? nextHead.id : null)
-      setHeadError('')
+      setApiHeadAlertId(nextHead?.id ?? null)
     } catch (nextError) {
       if (
         currentHeadRequestId !== nextHeadRequestIdRef.current ||
@@ -205,31 +204,12 @@ function AlertsPage() {
         return
       }
 
-      if (timedOut) {
-        setHeadError(
-          'Tempo limite excedido ao consultar a cabeça da fila FIFO.',
-        )
-        return
-      }
-
       if (nextError?.code === 'REQUEST_ABORTED') {
         return
       }
 
-      if (nextError?.status === 404 || nextError?.code === 'NOT_FOUND') {
-        setApiHeadAlertId(null)
-        setHeadError('')
-        return
-      }
-
-      setHeadError(
-        translateApiError(
-          nextError,
-          'Não foi possível confirmar a cabeça da fila FIFO.',
-        ),
-      )
+      setHeadError(getReviewQueueErrorMessage(nextError))
     } finally {
-      clearTimeout(timeoutId)
       if (
         currentHeadRequestId === nextHeadRequestIdRef.current &&
         expectedModeVersion === modeVersionRef.current
@@ -242,7 +222,7 @@ function AlertsPage() {
   const fetchAlertsList = useCallback(
     async (requestId, modeVersion, signal, { silent = false } = {}) => {
       try {
-        const listData = await apiClient.get('/alerts', { signal })
+        const listData = await fetchAlerts({ signal })
 
         if (
           requestId !== listRequestIdRef.current ||
@@ -317,6 +297,26 @@ function AlertsPage() {
     fetchFifoHead(currentModeVersion)
   }, [fetchAlertsList, fetchFifoHead])
 
+  useEffect(() => () => reportAlertsQuery(null), [reportAlertsQuery])
+
+  useEffect(() => {
+    const status = loading ? 'loading' : errorMessage ? 'error' : 'success'
+    reportAlertsQuery({
+      source: isDemoMode ? 'fixture' : 'api',
+      status,
+      data: status === 'success' ? alerts : undefined,
+      errorMessage,
+      refresh: loadFromApi,
+    })
+  }, [
+    alerts,
+    errorMessage,
+    isDemoMode,
+    loadFromApi,
+    loading,
+    reportAlertsQuery,
+  ])
+
   useEffect(() => {
     const controller = new AbortController()
     listAbortRef.current = controller
@@ -326,8 +326,11 @@ function AlertsPage() {
     const currentListId = listRequestIdRef.current
     const currentModeVersion = modeVersionRef.current
 
-    fetchAlertsList(currentListId, currentModeVersion, controller.signal)
-    fetchFifoHead(currentModeVersion)
+    queueMicrotask(() => {
+      if (controller.signal.aborted) return
+      fetchAlertsList(currentListId, currentModeVersion, controller.signal)
+      fetchFifoHead(currentModeVersion)
+    })
 
     return () => {
       listAbortRef.current?.abort()
@@ -439,6 +442,8 @@ function AlertsPage() {
       sortOrder,
     ],
   )
+  const fifoFromApi = activeTab === 'fila' && !isDemoMode
+  const queueEmpty = fifoFromApi && !apiHeadAlertId && summary.pending === 0
 
   async function handleSubmitReview({
     alertId,
@@ -561,7 +566,7 @@ function AlertsPage() {
 
   const hasActiveFilters =
     severityFilter !== 'all' ||
-    policyFilter !== 'all' ||
+    policyFilter !== null ||
     statusFilter !== 'all' ||
     evidenceFilter !== 'all' ||
     searchFilter.trim() !== '' ||
@@ -750,9 +755,12 @@ function AlertsPage() {
               </Select>
 
               <Select
-                value={policyFilter}
+                value={policyFilter === null ? 'all' : `policy:${policyFilter}`}
                 onValueChange={(value) =>
-                  updateUrlParam('politica', value, 'all')
+                  updateUrlParam(
+                    'politica',
+                    value === 'all' ? null : value.slice('policy:'.length),
+                  )
                 }
               >
                 <SelectTrigger aria-label="Filtrar por política">
@@ -760,12 +768,16 @@ function AlertsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">Todas as políticas</SelectItem>
-                  <SelectItem value="R01">R01 — Valor pós-aprovação</SelectItem>
-                  <SelectItem value="R02">R02 — Autoaprovação</SelectItem>
-                  <SelectItem value="R03">
-                    R03 — Avaliação fornecedor
-                  </SelectItem>
-                  <SelectItem value="R04">R04 — Cadeia de risco</SelectItem>
+                  {[...POLICY_LABELS].map(([code, label]) => (
+                    <SelectItem key={code} value={`policy:${code}`}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                  {policyFilter && !POLICY_LABELS.has(policyFilter) && (
+                    <SelectItem value={`policy:${policyFilter}`}>
+                      {policyFilter}
+                    </SelectItem>
+                  )}
                 </SelectContent>
               </Select>
 
@@ -903,27 +915,37 @@ function AlertsPage() {
                 />
               )}
 
-              {!loading && !errorMessage && visibleAlerts.length === 0 && (
-                <EmptyState
-                  title="Nenhum alerta encontrado para esta consulta"
-                  description={
-                    hasActiveFilters
-                      ? 'Nenhum item corresponde aos filtros selecionados nesta aba.'
-                      : 'Não há alertas disponíveis nesta aba no momento.'
-                  }
-                  action={
-                    hasActiveFilters && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={clearFilters}
-                      >
-                        Limpar filtros
-                      </Button>
-                    )
-                  }
-                />
-              )}
+              {!loading &&
+                !errorMessage &&
+                visibleAlerts.length === 0 &&
+                (!fifoFromApi || (!headLoading && !headError)) && (
+                  <EmptyState
+                    title={
+                      queueEmpty
+                        ? 'Nenhuma ocorrência na fila'
+                        : 'Nenhum alerta encontrado para esta consulta'
+                    }
+                    description={
+                      queueEmpty
+                        ? 'Novos alertas pendentes aparecerão aqui.'
+                        : hasActiveFilters
+                          ? 'Nenhum item corresponde aos filtros selecionados nesta aba.'
+                          : 'Não há alertas disponíveis nesta aba no momento.'
+                    }
+                    action={
+                      !queueEmpty &&
+                      hasActiveFilters && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={clearFilters}
+                        >
+                          Limpar filtros
+                        </Button>
+                      )
+                    }
+                  />
+                )}
 
               {!loading && !errorMessage && visibleAlerts.length > 0 && (
                 <ul className="space-y-3">

@@ -1,7 +1,14 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Bell, ArrowRight } from 'lucide-react'
 import { Link } from 'react-router'
-import { demoAlertSummaries } from '@/app/layouts/data/demoAlertSummaries'
+import {
+  formatAlertDate,
+  getSeverityLabel,
+  getSeverityTone,
+  selectRecentOpenAlerts,
+} from '@/features/alerts/utils/alertPresentation'
+import { fetchOpenAlerts } from '@/features/alerts/services/alertsApi'
+import { useApiQuery } from '@/shared/api/useApiQuery'
 import { EmptyState } from '@/shared/components/EmptyState'
 import { RiskBadge } from '@/shared/components/RiskBadge'
 import { TraceMascot } from '@/shared/components/TraceMascot'
@@ -12,9 +19,15 @@ import {
   PopoverTrigger,
 } from '@/shared/components/ui/popover'
 
-function NotificationsPopover() {
+function NotificationsPopover({ sharedQuery }) {
   const [isOpen, setIsOpen] = useState(false)
-  const alertCount = demoAlertSummaries.length
+  const ownQuery = useApiQuery(isOpen && !sharedQuery ? fetchOpenAlerts : null)
+  const { data, status, refresh, error, errorMessage } = sharedQuery ?? ownQuery
+  const alerts = useMemo(
+    () => (isOpen && data ? selectRecentOpenAlerts(data) : []),
+    [data, isOpen],
+  )
+  const alertCount = alerts.length
 
   return (
     <Popover open={isOpen} onOpenChange={setIsOpen}>
@@ -47,7 +60,28 @@ function NotificationsPopover() {
         </div>
 
         <div className="min-h-0 max-h-[min(60vh,24rem)] overflow-y-auto overscroll-contain">
-          {alertCount > 0 ? (
+          {status === 'loading' ? (
+            <p role="status" className="p-4 text-sm text-text-secondary">
+              Carregando notificações…
+            </p>
+          ) : status === 'error' ? (
+            <div className="space-y-2 p-4">
+              <p role="alert" className="text-sm">
+                {errorMessage ||
+                  (error?.code === 'REQUEST_TIMEOUT'
+                    ? 'A API não respondeu a tempo. Tente consultar os alertas novamente.'
+                    : 'Não foi possível consultar os alertas abertos.')}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={refresh}
+              >
+                Tentar novamente
+              </Button>
+            </div>
+          ) : alertCount > 0 ? (
             <>
               <div className="relative isolate mx-3 mt-3 mb-1 flex items-center gap-1 overflow-hidden rounded-lg bg-linear-to-br from-[#E8F5D9] to-[#CDEFF4] px-2 py-1 sm:gap-1.5 sm:px-3">
                 <div
@@ -74,31 +108,38 @@ function NotificationsPopover() {
                 </div>
               </div>
               <ul aria-label="Alertas recentes" className="divide-y">
-                {demoAlertSummaries.map((alert) => (
+                {alerts.map((alert) => (
                   <li key={alert.id}>
-                    <article className="space-y-1.5 px-4 py-3 transition-colors hover:bg-canvas">
+                    <Link
+                      className="block space-y-1.5 px-4 py-3 transition-colors hover:bg-canvas focus-visible:outline-2 focus-visible:-outline-offset-2"
+                      to={`/alertas?aba=todos&busca=${encodeURIComponent(alert.id)}`}
+                      onClick={() => setIsOpen(false)}
+                    >
                       <div className="flex items-center justify-between gap-3">
                         <span className="truncate text-[11px] font-semibold tracking-wide text-text-secondary">
                           {alert.id} <span aria-hidden="true">·</span>{' '}
-                          {alert.ruleCode}
+                          {alert.policyCode}
                         </span>
-                        <time className="shrink-0 text-[11px] text-text-secondary">
-                          {alert.time}
+                        <time
+                          dateTime={alert.createdAt ?? undefined}
+                          className="shrink-0 text-[11px] text-text-secondary"
+                        >
+                          {formatAlertDate(alert.createdAt)}
                         </time>
                       </div>
                       <p className="text-sm leading-snug font-medium text-text-primary">
                         {alert.title}
                       </p>
                       <div className="flex items-center justify-between gap-3">
-                        <span className="text-xs text-text-secondary">
-                          Ocorrência {alert.entityId}
+                        <span className="min-w-0 text-xs break-words text-text-secondary">
+                          Ocorrência {alert.subjectId}
                         </span>
                         <RiskBadge
-                          label={alert.severity}
-                          tone={alert.severity}
+                          label={getSeverityLabel(alert.severity)}
+                          tone={getSeverityTone(alert.severity)}
                         />
                       </div>
-                    </article>
+                    </Link>
                   </li>
                 ))}
               </ul>
@@ -107,7 +148,7 @@ function NotificationsPopover() {
             <EmptyState
               mascotVariant="happyWave"
               title="Nenhuma notificação"
-              description="Não há alertas recentes para exibir."
+              description="Os alertas em aberto mais recentes aparecerão aqui."
               className="min-h-0 rounded-none border-0 py-8"
             />
           )}
