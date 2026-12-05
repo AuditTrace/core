@@ -10,6 +10,7 @@ const originalLocation = globalThis.location
 let vite
 let apiClient
 let ApiError
+let waitForApiReady
 
 before(async () => {
   process.env.VITE_API_BASE_URL = '/api'
@@ -22,6 +23,9 @@ before(async () => {
   })
   ;({ apiClient, ApiError } = await vite.ssrLoadModule(
     '/src/shared/api/apiClient.js',
+  ))
+  ;({ waitForApiReady } = await vite.ssrLoadModule(
+    '/src/shared/api/apiReadiness.js',
   ))
   globalThis.location = { origin: 'http://localhost:5173' }
 })
@@ -241,4 +245,65 @@ test('the deadline also applies to a response body that never completes', async 
   } finally {
     clearTimeout(keepAlive)
   }
+})
+
+test('waitForApiReady retries transient failures on /health until API responds', async () => {
+  let attempts = 0
+  globalThis.fetch = async (url) => {
+    assert.equal(new URL(url).pathname, '/api/health')
+    attempts += 1
+    if (attempts < 3) {
+      return new Response(
+        JSON.stringify({
+          error: { code: 'SERVICE_STARTING', message: 'Waking up' },
+        }),
+        { status: 503 },
+      )
+    }
+    return Response.json({ data: { status: 'ok' } })
+  }
+
+  const health = await waitForApiReady({
+    deadlineMs: 500,
+    attemptTimeoutMs: 100,
+    retryDelayMs: 5,
+  })
+  assert.deepEqual(health, { status: 'ok' })
+  assert.equal(attempts, 3)
+})
+
+test('waitForApiReady stops after total deadline expires', async () => {
+  globalThis.fetch = async () => {
+    throw new TypeError('connect ECONNREFUSED')
+  }
+
+  await assert.rejects(
+    waitForApiReady({
+      deadlineMs: 40,
+      attemptTimeoutMs: 20,
+      retryDelayMs: 10,
+    }),
+    { code: 'NETWORK_ERROR' },
+  )
+})
+
+test('waitForApiReady does not retry 4xx errors', async () => {
+  let attempts = 0
+  globalThis.fetch = async () => {
+    attempts += 1
+    return new Response(
+      JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Missing' } }),
+      { status: 404 },
+    )
+  }
+
+  await assert.rejects(
+    waitForApiReady({
+      deadlineMs: 500,
+      attemptTimeoutMs: 100,
+      retryDelayMs: 5,
+    }),
+    { code: 'NOT_FOUND', status: 404 },
+  )
+  assert.equal(attempts, 1)
 })
