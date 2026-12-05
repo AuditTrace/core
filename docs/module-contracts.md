@@ -78,6 +78,8 @@ Os repositories desta feature mapeiam as colunas de `audit_events` e `evidence` 
 
 No demo integrado, a projeção de Alertas deriva `evidenceIds` e `evidenceAvailable` de `listEvidence` (Auditoria), usando somente registros com `alertId` igual ao ID do alerta. A projeção é instanciada em `createDemoServices` e também serve consultas de detalhe, cabeça e recorte da fila e rastreabilidade de compras. Na revisão, a leitura das evidências termina antes da primeira gravação, no mesmo executor. Os eventos estruturados de R01/R02 permanecem na trilha de auditoria.
 
+A composição demonstrativa inicializada em `server.js` é entregue pronta a `createApp`. A validação inclui `alertsService.getReviewQueueSnapshot` e `dashboardService.getDashboardSummary`. O repository Supabase de Alertas é exportado pela feature, com a composição persistida pendente.
+
 `createDemoServices` serializa `getDashboardSummary()` uma vez na fila de execução compartilhada pelas rotas. A função chama as operações públicas das instâncias subjacentes dentro dessa execução, sem readquirir a fila a cada consulta. Isso mantém compras, alertas, revisão, fornecedores e auditoria no mesmo recorte de uma instância Express. Uma futura composição persistida precisa oferecer uma leitura consistente no seu próprio limite de persistência.
 
 ## Dependências permitidas

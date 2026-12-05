@@ -123,10 +123,11 @@ Fornecer alternativa textual acessível com lista de fornecedores, relações e 
 
 ### Políticas e padrões
 
-- Abas: Regras de controle e Referências GRC.
-- Catálogo somente leitura; não disponibilizar configuração ou execução de motor de políticas.
-- Detalhe planejado: objetivo/descrição, critérios, referências e ocorrências relacionadas, somente quando os campos e consultas forem definidos.
-- Exibir links contextuais para alertas, eventos e entidades relacionados, sem presumir que cada política terá ocorrências.
+- A rota `/politicas-e-padroes` oferece as abas **Regras de controle** e **Referências e padrões** no componente Radix compartilhado. O cabeçalho, a indicação da aba ativa e os badges seguem o refinamento visual dos módulos.
+- O catálogo somente leitura permite buscar por código, nome ou descrição e filtrar por módulo. Aba, busca, módulo e fonte podem ser compartilhados pela URL.
+- O painel lateral apresenta objetivo, condições, comportamento, evidências esperadas e referências. A ação que abriu o painel recebe o foco no fechamento.
+- A API é a fonte inicial e usa o cliente compartilhado. Se o endpoint estiver indisponível, o catálogo mostra um erro com opção de nova tentativa. **Abrir demonstração** ou `?fonte=demo` seleciona explicitamente o catálogo local.
+- A [nota de implementação](./policies-interface.md) registra a origem do catálogo, o formato consumido e as pendências de integração.
 
 ## Páginas, drawers e modais
 

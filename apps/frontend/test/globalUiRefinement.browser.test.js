@@ -519,7 +519,7 @@ test(
 
         catalogUnavailable = true
         await open(
-          '/politicas-e-padroes?aba=references&origem=dashboard',
+          '/politicas-e-padroes?origem=dashboard&busca=R04',
           '[aria-label="Carregando políticas"]',
         )
         assert.ok(await checkPanels())
@@ -532,15 +532,83 @@ test(
         )
         assert.ok(await checkPanels())
         await focusTab()
-        await nextTab('Políticas internas')
+        await nextTab('Referências e padrões')
         assert.ok(
           await evaluate(
             () =>
-              location.search.includes('aba=rules') &&
+              location.search.includes('aba=referencias') &&
+              location.search.includes('busca=R04') &&
               location.search.includes('origem=dashboard'),
           ),
         )
         catalogUnavailable = false
+        await nextTab('Regras de controle')
+        const policy = 'main button[aria-label^="Ver detalhes de R04"]'
+        await waitFor(
+          () =>
+            evaluate(
+              (selector) => Boolean(document.querySelector(selector)),
+              policy,
+            ),
+          'catálogo recuperado e filtrado por R04',
+        )
+        assert.ok(
+          await evaluate(() => {
+            const params = new URLSearchParams(location.search)
+            return (
+              !params.has('aba') &&
+              params.get('busca') === 'R04' &&
+              params.get('origem') === 'dashboard'
+            )
+          }),
+        )
+        await click(policy)
+        await waitFor(
+          () =>
+            evaluate(() =>
+              document.activeElement.matches(
+                '[role=dialog] [data-slot=sheet-title]',
+              ),
+            ),
+          'foco no painel de detalhes de R04',
+        )
+        const escape = {
+          key: 'Escape',
+          code: 'Escape',
+          windowsVirtualKeyCode: 27,
+        }
+        await cdp('Input.dispatchKeyEvent', { ...escape, type: 'rawKeyDown' })
+        await cdp('Input.dispatchKeyEvent', { ...escape, type: 'keyUp' })
+        await waitFor(
+          () =>
+            evaluate(
+              (selector) => document.activeElement.matches(selector),
+              policy,
+            ),
+          'foco devolvido à política',
+        )
+        await click(policy)
+        const dependencyLink =
+          '[role=dialog] a[href="/fornecedores?aba=dependencies"]'
+        await waitFor(
+          () =>
+            evaluate(
+              (selector) => Boolean(document.querySelector(selector)),
+              dependencyLink,
+            ),
+          'link de R04 para dependências',
+        )
+        await click(dependencyLink)
+        await waitFor(
+          () =>
+            evaluate(
+              () =>
+                location.pathname === '/fornecedores' &&
+                new URLSearchParams(location.search).get('aba') ===
+                  'dependencies',
+            ),
+          'rota de dependências de Fornecedores',
+        )
       },
     )
   },

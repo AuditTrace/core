@@ -40,24 +40,82 @@ function markMemoryDemo(_request, response, next) {
   next()
 }
 
+const demoServiceMethods = {
+  purchaseService: [
+    'listPurchases',
+    'listDemoActors',
+    'getPurchase',
+    'getPurchaseHistory',
+    'getPurchaseTrace',
+    'changePurchaseAmount',
+    'approvePurchase',
+    'rejectPurchase',
+    'createPurchase',
+  ],
+  supplierService: [
+    'listSuppliers',
+    'createSupplier',
+    'getSupplier',
+    'updateSupplier',
+    'deleteSupplier',
+    'recordSecurityAssessment',
+    'addDependency',
+    'removeDependency',
+    'analyzeSupplierDependencies',
+    'runSupplierRiskChecks',
+    'listPolicies',
+  ],
+  alertsService: [
+    'listAlerts',
+    'peekNextAlert',
+    'getReviewQueueSnapshot',
+    'getAlert',
+    'reviewAlert',
+  ],
+  auditService: ['listAuditEvents', 'createEvidence', 'listEvidence'],
+  dashboardService: ['getDashboardSummary'],
+}
+
+function validateDemoServices(services) {
+  for (const [name, methods] of Object.entries(demoServiceMethods)) {
+    if (
+      !services?.[name] ||
+      methods.some((method) => typeof services[name][method] !== 'function')
+    ) {
+      throw new TypeError(`Incomplete integrated demo composition: ${name}.`)
+    }
+  }
+  return services
+}
+
 function createApp({
   demo = false,
   auditService,
   demoDependencies,
+  preparedDemoServices,
   supplierService,
 } = {}) {
-  if (demo && (auditService || supplierService)) {
+  if (
+    (demo && (auditService || supplierService)) ||
+    (!demo && preparedDemoServices !== undefined)
+  ) {
     throw new TypeError(
       'The integrated demo uses its own in-memory audit and supplier services.',
     )
   }
 
   const app = express()
-  const demoServices = demo ? createDemoServices(demoDependencies) : null
+  const demoServices = demo
+    ? validateDemoServices(
+        preparedDemoServices === undefined
+          ? createDemoServices(demoDependencies)
+          : preparedDemoServices,
+      )
+    : null
   const resolvedSupplierService =
-    demoServices?.supplierService ??
-    supplierService ??
-    createSupplierService(createSupplierRepository())
+    demoServices !== null
+      ? demoServices.supplierService
+      : (supplierService ?? createSupplierService(createSupplierRepository()))
 
   if (demoServices) {
     app.use('/api', markMemoryDemo)
@@ -87,9 +145,9 @@ function createApp({
     '/api/audit-events',
     createAuditRouter({
       auditService:
-        demoServices?.auditService ??
-        auditService ??
-        createDefaultAuditService(),
+        demoServices !== null
+          ? demoServices.auditService
+          : (auditService ?? createDefaultAuditService()),
     }),
   )
 

@@ -101,7 +101,7 @@ A infraestrutura compartilhada não implementa autenticação, dashboard nem os 
 
 `GET /api/audit-events` retorna `{ data: AuditEvent[] }`, ordenado pela sequência em ordem crescente por padrão. `order=desc` retorna a ordem inversa. No modo padrão, a API lê do Supabase e responde `503 SUPABASE_UNAVAILABLE` quando falta configuração e `500 PERSISTENCE_ERROR` quando a persistência falha.
 
-No modo demonstrativo explícito (`npm run dev:backend:demo`), a API usa dados em memória para Compras, Fornecedores, Políticas, Alertas e Auditoria. O cabeçalho `X-AuditTrace-Persistence: memory-demo` identifica a API nesse modo. No modo padrão, o cabeçalho identifica as rotas de Fornecedores e Políticas que usam a composição em memória da PR #38.
+No modo demonstrativo explícito (`npm run dev:backend:demo`), o servidor inicializa a [base de apresentação](../apps/backend/src/demo/README.md) em memória antes de abrir a porta. Dashboard, Compras, Fornecedores, Políticas, Alertas e Auditoria consultam a mesma sessão. O cabeçalho `X-AuditTrace-Persistence: memory-demo` identifica a API nesse modo. No modo padrão, o cabeçalho identifica as rotas de Fornecedores e Políticas que usam a composição em memória da PR #38.
 
 No demo integrado, `GET /api/purchases/demo-actors`, `GET /api/purchases/:purchaseId/history`, `GET /api/purchases/:purchaseId/trace`, `POST /api/purchases/:purchaseId/rejection` (provisório) e `GET /api/alerts/:alertId` complementam as rotas da tabela. A evidência demonstrativa aparece no campo `evidenceData` dos eventos.
 
