@@ -17,6 +17,7 @@ import {
 import { AuditTimeline } from '@/features/dashboard/components/AuditTimeline'
 import { MetricCard } from '@/features/dashboard/components/MetricCard'
 import { SeverityDonut } from '@/features/dashboard/components/SeverityDonut'
+import { WelcomeBanner } from '@/features/dashboard/components/WelcomeBanner'
 import { demoActors } from '@/shared/mocks/demoActors'
 import { useIdentityStore } from '@/shared/stores/identityStore'
 import './dashboard.css'
@@ -161,9 +162,8 @@ function DashboardPage() {
     ? searchParams.get('aba')
     : 'panorama'
   const selectedActorId = useIdentityStore((state) => state.selectedActorId)
-  const actor =
-    demoActors.find(({ id }) => id === selectedActorId) ?? demoActors[0]
-  const shortcuts = getShortcuts(actor.role)
+  const activeActor = demoActors.find(({ id }) => id === selectedActorId)
+  const shortcuts = getShortcuts((activeActor ?? demoActors[0]).role)
   const {
     dashboard: { status, data: summary, error, refresh },
   } = useOutletContext()
@@ -247,34 +247,7 @@ function DashboardPage() {
                 value="panorama"
                 className="dashboard-tab-content mt-0 space-y-6 focus-visible:ring-0 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-cyan/50"
               >
-                <section
-                  aria-labelledby="governance-banner-title"
-                  className="relative isolate overflow-hidden rounded-xl border border-[#d7e8d8] bg-[linear-gradient(112deg,#e5f6c8,#d9f3e4_48%,#bfe9f0)] px-5 py-5 sm:px-7 sm:py-6"
-                >
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -top-16 right-10 size-52 rounded-full border-[22px] border-white/35"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -right-12 top-12 size-48 rounded-full border-[18px] border-cyan/20"
-                  />
-                  <div className="relative max-w-xl">
-                    <p className="mb-1 text-[10px] font-bold tracking-[0.16em] text-primary uppercase">
-                      Gestão de riscos e conformidade
-                    </p>
-                    <h2
-                      id="governance-banner-title"
-                      className="font-heading text-xl font-bold tracking-tight text-primary-deep sm:text-2xl"
-                    >
-                      Governança em cada compra.
-                    </h2>
-                    <p className="mt-1.5 max-w-lg text-sm text-text-primary/80">
-                      Transparência e rastreabilidade em toda a cadeia de
-                      fornecimento.
-                    </p>
-                  </div>
-                </section>
+                <WelcomeBanner actor={activeActor} />
 
                 <section
                   aria-label="Indicadores principais"
