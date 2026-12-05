@@ -11,6 +11,8 @@ function AppHeader({
   onToggleSidebar,
   notificationsQuery,
   pathname,
+  apiReady = true,
+  apiChecking = false,
 }) {
   const ToggleIcon = isSidebarCollapsed ? ChevronsRight : ChevronsLeft
 
@@ -53,7 +55,12 @@ function AppHeader({
         </Link>
       </div>
       <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-        <NotificationsPopover key={pathname} sharedQuery={notificationsQuery} />
+        <NotificationsPopover
+          key={pathname}
+          sharedQuery={notificationsQuery}
+          apiReady={apiReady}
+          apiChecking={apiChecking}
+        />
         <IdentityMenu />
       </div>
     </header>

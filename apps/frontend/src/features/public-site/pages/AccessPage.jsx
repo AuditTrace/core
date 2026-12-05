@@ -160,7 +160,8 @@ function AccessPage() {
           <p className="access-note">
             <Info aria-hidden="true" size={16} />
             <span>
-              Ambiente de demonstração com dados e identidades simulados.
+              Ambiente demonstrativo compartilhado, com dados e identidades
+              fictícios. Não insira informações reais.
             </span>
           </p>
         </div>

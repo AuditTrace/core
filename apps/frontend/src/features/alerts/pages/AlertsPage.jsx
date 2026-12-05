@@ -73,6 +73,13 @@ function sanitizeParam(value, validSet, fallback) {
   return value && validSet.has(value) ? value : fallback
 }
 
+function cloneDemoAlerts() {
+  return DEMO_ALERTS.map((item) => ({
+    ...item,
+    evidenceIds: Array.isArray(item.evidenceIds) ? [...item.evidenceIds] : [],
+  }))
+}
+
 function translateApiError(error, fallbackMessage) {
   switch (error?.code) {
     case 'REQUEST_TIMEOUT':
@@ -126,13 +133,17 @@ function AlertsPage() {
     'fifo',
   )
 
-  const [alerts, setAlerts] = useState([])
+  const isDemoSource = searchParams.get('fonte') === 'demo'
+
+  const [alerts, setAlerts] = useState(() =>
+    isDemoSource ? cloneDemoAlerts() : [],
+  )
   const [apiHeadAlertId, setApiHeadAlertId] = useState(null)
   const [headLoading, setHeadLoading] = useState(false)
   const [headError, setHeadError] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!isDemoSource)
   const [errorMessage, setErrorMessage] = useState('')
-  const [isDemoMode, setIsDemoMode] = useState(false)
+  const [isDemoMode, setIsDemoMode] = useState(isDemoSource)
 
   const [detailAlertId, setDetailAlertId] = useState(null)
   const [reviewAlertTarget, setReviewAlertTarget] = useState(null)
@@ -148,6 +159,29 @@ function AlertsPage() {
   const reviewSubmittingRef = useRef(false)
   const sheetTriggerRef = useRef(null)
   const reviewTriggerRef = useRef(null)
+
+  // Discards every record, dialog and message tied to the previous source.
+  const resetForSource = useCallback((demo) => {
+    setIsDemoMode(demo)
+    setAlerts(demo ? cloneDemoAlerts() : [])
+    setLoading(!demo)
+    setErrorMessage('')
+    setApiHeadAlertId(null)
+    setHeadLoading(false)
+    setHeadError('')
+    setDetailAlertId(null)
+    setReviewAlertTarget(null)
+    setReviewError('')
+    setReviewFeedback('')
+  }, [])
+
+  // Apply the reset in the same render that observes the new ?fonte value, so
+  // records from the previous source are never shown or reviewed under it.
+  const [renderedDemoSource, setRenderedDemoSource] = useState(isDemoSource)
+  if (renderedDemoSource !== isDemoSource) {
+    setRenderedDemoSource(isDemoSource)
+    resetForSource(isDemoSource)
+  }
 
   const detailAlert = useMemo(
     () => alerts.find((item) => item.id === detailAlertId) ?? null,
@@ -273,18 +307,31 @@ function AlertsPage() {
     [],
   )
 
-  const loadFromApi = useCallback(() => {
+  // Aborts and invalidates every pending list/head request of the current mode.
+  const invalidatePendingRequests = useCallback(() => {
     listAbortRef.current?.abort()
     nextHeadAbortRef.current?.abort()
+    listAbortRef.current = null
+    nextHeadAbortRef.current = null
+    listRequestIdRef.current += 1
+    nextHeadRequestIdRef.current += 1
+    modeVersionRef.current += 1
+  }, [])
 
+  const requestApiAlerts = useCallback(() => {
+    invalidatePendingRequests()
     const controller = new AbortController()
     listAbortRef.current = controller
-    listRequestIdRef.current += 1
-    modeVersionRef.current += 1
+    fetchAlertsList(
+      listRequestIdRef.current,
+      modeVersionRef.current,
+      controller.signal,
+    )
+    fetchFifoHead(modeVersionRef.current)
+  }, [fetchAlertsList, fetchFifoHead, invalidatePendingRequests])
 
-    const currentListId = listRequestIdRef.current
-    const currentModeVersion = modeVersionRef.current
-
+  // Refresh within the API source: keeps the current records until replaced.
+  const loadFromApi = useCallback(() => {
     setLoading(true)
     setErrorMessage('')
     setHeadError('')
@@ -293,9 +340,19 @@ function AlertsPage() {
     setReviewAlertTarget(null)
     setReviewError('')
     setReviewFeedback('')
-    fetchAlertsList(currentListId, currentModeVersion, controller.signal)
-    fetchFifoHead(currentModeVersion)
-  }, [fetchAlertsList, fetchFifoHead])
+    requestApiAlerts()
+  }, [requestApiAlerts])
+
+  // Effective source changes discard everything from the previous source.
+  const switchToApiSource = useCallback(() => {
+    resetForSource(false)
+    requestApiAlerts()
+  }, [requestApiAlerts, resetForSource])
+
+  const activateDemoMode = useCallback(() => {
+    invalidatePendingRequests()
+    resetForSource(true)
+  }, [invalidatePendingRequests, resetForSource])
 
   useEffect(() => () => reportAlertsQuery(null), [reportAlertsQuery])
 
@@ -318,57 +375,24 @@ function AlertsPage() {
   ])
 
   useEffect(() => {
-    const controller = new AbortController()
-    listAbortRef.current = controller
-    listRequestIdRef.current += 1
-    modeVersionRef.current += 1
-
-    const currentListId = listRequestIdRef.current
-    const currentModeVersion = modeVersionRef.current
-
+    let active = true
+    // Strict Mode can clean up the first effect before the switch starts.
     queueMicrotask(() => {
-      if (controller.signal.aborted) return
-      fetchAlertsList(currentListId, currentModeVersion, controller.signal)
-      fetchFifoHead(currentModeVersion)
+      if (!active) return
+      if (isDemoSource) activateDemoMode()
+      else switchToApiSource()
     })
 
     return () => {
-      listAbortRef.current?.abort()
-      nextHeadAbortRef.current?.abort()
-      listRequestIdRef.current += 1
-      nextHeadRequestIdRef.current += 1
-      modeVersionRef.current += 1
+      active = false
+      invalidatePendingRequests()
     }
-  }, [fetchAlertsList, fetchFifoHead])
-
-  function activateDemoMode() {
-    listAbortRef.current?.abort()
-    nextHeadAbortRef.current?.abort()
-    listAbortRef.current = null
-    nextHeadAbortRef.current = null
-    listRequestIdRef.current += 1
-    nextHeadRequestIdRef.current += 1
-    modeVersionRef.current += 1
-
-    setIsDemoMode(true)
-    setErrorMessage('')
-    setHeadLoading(false)
-    setHeadError('')
-    setLoading(false)
-    setApiHeadAlertId(null)
-    setDetailAlertId(null)
-    setReviewAlertTarget(null)
-    setReviewError('')
-    setReviewFeedback('')
-    setAlerts(
-      DEMO_ALERTS.map((item) => ({
-        ...item,
-        evidenceIds: Array.isArray(item.evidenceIds)
-          ? [...item.evidenceIds]
-          : [],
-      })),
-    )
-  }
+  }, [
+    activateDemoMode,
+    invalidatePendingRequests,
+    isDemoSource,
+    switchToApiSource,
+  ])
 
   // No modo demonstração a lista segue a ordem FIFO; no modo API, exibe apenas
   // a cabeça confirmada por GET /api/alerts/next e ainda não revisada.
@@ -564,6 +588,18 @@ function AlertsPage() {
     )
   }
 
+  function handleRefreshFromApi() {
+    if (isDemoSource) {
+      updateUrlParam('fonte', '', '')
+      return
+    }
+    if (isDemoMode) {
+      switchToApiSource()
+      return
+    }
+    loadFromApi()
+  }
+
   const hasActiveFilters =
     severityFilter !== 'all' ||
     policyFilter !== null ||
@@ -584,7 +620,11 @@ function AlertsPage() {
                 Modo demonstração (dados em memória)
               </Badge>
             )}
-            <Button type="button" variant="outline" onClick={loadFromApi}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleRefreshFromApi}
+            >
               <RefreshCw aria-hidden="true" />
               Atualizar da API
             </Button>

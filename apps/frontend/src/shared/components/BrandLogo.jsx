@@ -8,7 +8,7 @@ function BrandLogo({ className, symbolClassName, subtitle, ...props }) {
       {...props}
     >
       <img
-        src="/brand/audittrace-symbol.svg"
+        src={`${import.meta.env.BASE_URL}brand/audittrace-symbol.svg`}
         alt=""
         aria-hidden="true"
         className={cn(
