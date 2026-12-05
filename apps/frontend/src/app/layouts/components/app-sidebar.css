@@ -1,0 +1,58 @@
+.app-sidebar {
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--primary) 75%, var(--text-primary)),
+    color-mix(in srgb, var(--primary-deep) 75%, var(--text-primary)) 62%,
+    color-mix(in srgb, var(--primary-deep) 73%, var(--text-secondary))
+  );
+}
+
+/* The left lime ring and right cyan disk meet below the navigation. */
+.app-sidebar-arcs::before,
+.app-sidebar-arcs::after {
+  position: absolute;
+  content: '';
+  border-radius: 50%;
+}
+
+.app-sidebar-arcs::before {
+  bottom: -12.75rem;
+  left: -8.625rem;
+  width: 20.5rem;
+  height: 20.5rem;
+  border: 2.125rem solid color-mix(in srgb, var(--lime) 27%, transparent);
+}
+
+.app-sidebar-arcs::after {
+  right: -12.625rem;
+  bottom: -12rem;
+  width: 22.25rem;
+  height: 22.25rem;
+  border: 2px solid color-mix(in srgb, var(--cyan) 66%, transparent);
+  background: linear-gradient(
+    114deg,
+    color-mix(in srgb, var(--cyan) 65%, transparent),
+    transparent 55%
+  );
+}
+
+.app-sidebar-arcs[data-collapsed='true']::before {
+  bottom: -7.75rem;
+  left: -9rem;
+  width: 14rem;
+  height: 14rem;
+  border-width: 1.375rem;
+}
+
+.app-sidebar-arcs[data-collapsed='true']::after {
+  right: -9.25rem;
+  bottom: -4.5rem;
+  width: 12.25rem;
+  height: 12.25rem;
+}
+
+@media (max-height: 42rem) {
+  .app-sidebar-arcs {
+    opacity: 0.55;
+  }
+}
