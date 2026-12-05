@@ -23,6 +23,7 @@ import {
   apiNotFoundHandler,
   sendSuccess,
 } from './shared/http/apiResponses.js'
+import { createCorsMiddleware } from './shared/http/cors.js'
 
 function createDefaultAuditService() {
   return createAuditService({
@@ -91,6 +92,7 @@ function validateDemoServices(services) {
 function createApp({
   demo = false,
   auditService,
+  corsOrigins,
   demoDependencies,
   preparedDemoServices,
   supplierService,
@@ -105,6 +107,7 @@ function createApp({
   }
 
   const app = express()
+  app.use(createCorsMiddleware(corsOrigins))
   const demoServices = demo
     ? validateDemoServices(
         preparedDemoServices === undefined

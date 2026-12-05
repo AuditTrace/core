@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { after, before, test } from 'node:test'
-import app from '../src/app.js'
+import app, { createApp } from '../src/app.js'
 import {
   apiErrorHandler,
   createApiError,
@@ -252,4 +252,73 @@ test('unknown routes and invalid JSON use standardized error envelopes', async (
       message: 'Request body contains invalid JSON.',
     },
   })
+})
+
+test('CORS middleware allows configured origins and omits disallowed origins', async () => {
+  const corsApp = createApp({
+    corsOrigins: 'https://audittrace.github.io, http://localhost:5173/',
+  })
+  const corsServer = corsApp.listen(0, '127.0.0.1')
+  await once(corsServer, 'listening')
+  const corsBaseUrl = `http://127.0.0.1:${corsServer.address().port}/api`
+
+  try {
+    const preflight = await fetch(`${corsBaseUrl}/health`, {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://audittrace.github.io' },
+    })
+    assert.equal(preflight.status, 204)
+    assert.equal(
+      preflight.headers.get('access-control-allow-origin'),
+      'https://audittrace.github.io',
+    )
+    assert.equal(
+      preflight.headers.get('access-control-allow-methods'),
+      'GET, POST, PATCH, PUT, DELETE, OPTIONS',
+    )
+    assert.equal(
+      preflight.headers.get('access-control-allow-headers'),
+      'Content-Type, Accept',
+    )
+    assert.equal(
+      preflight.headers.get('access-control-expose-headers'),
+      'X-AuditTrace-Persistence',
+    )
+    assert.match(preflight.headers.get('vary') ?? '', /\bOrigin\b/i)
+
+    const allowedGet = await fetch(`${corsBaseUrl}/health`, {
+      headers: { Origin: 'http://localhost:5173' },
+    })
+    assert.equal(allowedGet.status, 200)
+    assert.equal(
+      allowedGet.headers.get('access-control-allow-origin'),
+      'http://localhost:5173',
+    )
+
+    const disallowedPreflight = await fetch(`${corsBaseUrl}/health`, {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://untrusted.example' },
+    })
+    assert.equal(disallowedPreflight.status, 204)
+    assert.equal(
+      disallowedPreflight.headers.get('access-control-allow-origin'),
+      null,
+    )
+
+    const disallowedGet = await fetch(`${corsBaseUrl}/health`, {
+      headers: { Origin: 'https://untrusted.example' },
+    })
+    assert.equal(disallowedGet.status, 200)
+    assert.equal(disallowedGet.headers.get('access-control-allow-origin'), null)
+
+    const defaultGet = await fetch(`${apiBaseUrl}/health`, {
+      headers: { Origin: 'https://audittrace.github.io' },
+    })
+    assert.equal(defaultGet.status, 200)
+    assert.equal(defaultGet.headers.get('access-control-allow-origin'), null)
+  } finally {
+    await new Promise((resolve, reject) => {
+      corsServer.close((error) => (error ? reject(error) : resolve()))
+    })
+  }
 })
