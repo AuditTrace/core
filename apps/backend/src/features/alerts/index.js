@@ -9,6 +9,7 @@ export {
   createAlertsService,
 } from './alertService.js'
 export { createInMemoryAlertRepository } from './inMemoryAlertRepository.js'
+export { createSupabaseAlertRepository } from './supabaseAlertRepository.js'
 export { createAlertQueue } from './alertQueue.js'
 export { createAlertController } from './alertController.js'
 export { createAlertRoutes } from './alertRoutes.js'
