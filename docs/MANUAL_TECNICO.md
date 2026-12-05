@@ -43,6 +43,8 @@ O volume lido inclui os registros completos retornados pelos módulos. As cópia
 
 A leitura integrada inclui o custo dos módulos. Em memória, Auditoria ordena os eventos no repository em `O(T log T)`, percorre a lista ligada e copia os registros. Fornecedores copia o catálogo, incluindo as dependências e os históricos, e ordena as avaliações de cada fornecedor em `O(h log h)` para seu histórico de tamanho `h`. O resumo aproveita a classificação retornada pelo serviço. As operações do Dashboard não executam DFS.
 
+O recorte operacional da FIFO usa a mesma coordenação das gravações. Depois de localizar a cabeça pelo algoritmo existente, a contagem percorre `Q` IDs da fila e `A` alertas, incluindo o custo de cópia das `D` referências declaradas do repository. Esse passo custa `O(Q + A + D)` em tempo e espaço com a coleção de alertas, o array e o conjunto de IDs. A busca dos vínculos da cabeça no repository em memória percorre as `E` evidências e materializa apenas os vínculos correspondentes. A resposta contém uma contagem e, quando houver, um alerta com seus vínculos confirmados. O recorte não ordena a fila.
+
 ## 2. Entidades de referência e proposta de avaliação
 
 Os campos abaixo são exemplos acadêmicos para discussão, não um schema, interface HTTP ou contrato interno aprovado. Consulte `docs/data-model.md` para o schema existente e o modelo alvo proposto e `docs/module-contracts.md` para as funções públicas entre features.

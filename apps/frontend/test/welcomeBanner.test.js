@@ -22,8 +22,13 @@ before(async () => {
 
 after(() => vite?.close())
 
-function renderBanner(actor) {
-  return renderToStaticMarkup(createElement(WelcomeBanner, { actor }))
+function renderBanner(
+  actor,
+  { pendingApprovals = 3, reviewQueueCount = 6 } = {},
+) {
+  return renderToStaticMarkup(
+    createElement(WelcomeBanner, { actor, pendingApprovals, reviewQueueCount }),
+  )
 }
 
 test('personaliza a saudação pelo primeiro nome e a mensagem pelo perfil ativo', () => {
@@ -32,30 +37,32 @@ test('personaliza a saudação pelo primeiro nome e a mensagem pelo perfil ativo
       'Auditora',
       'Beatriz Silva',
       'Beatriz',
-      'Acompanhe as decisões e os riscos do cenário.',
+      'Há 6 ocorrências na fila de revisão e 3 compras aguardando aprovação.',
     ],
     [
       'Solicitante',
       '  João da Silva  ',
       'João',
-      'Acompanhe suas solicitações e o andamento das compras.',
+      'Na carteira, há 3 compras aguardando aprovação e 6 ocorrências na fila de revisão.',
     ],
     [
       'Aprovador',
       'Lucas Costa',
       'Lucas',
-      'Consulte as compras que aguardam sua decisão.',
+      'Há 3 compras aguardando aprovação e 6 ocorrências na fila de revisão.',
     ],
   ]
   for (const [role, name, firstName, message] of profiles) {
     const markup = renderBanner({ name, role })
     assert.ok(markup.includes(`Olá, ${firstName}!`))
     assert.ok(markup.includes(message))
+    assert.ok(markup.includes(`<strong>${role.toLowerCase()}</strong>`))
   }
 })
 
 test('usa mensagem genérica para perfis combinados e saudação neutra sem identidade', () => {
-  const generic = 'Acompanhe as compras, os alertas e os riscos do cenário.'
+  const generic =
+    'Há 3 compras aguardando aprovação e 6 ocorrências na fila de revisão.'
   assert.ok(
     renderBanner({
       name: 'Lia Paiva',
@@ -79,7 +86,7 @@ test('preserva a ordem institucional, a pose oficial e a região de saudação a
     'Governança em cada compra.',
     'Transparência e rastreabilidade em toda a cadeia de fornecimento.',
     'Olá, Camila!',
-    'Acompanhe as decisões e os riscos do cenário.',
+    'Há 6 ocorrências na fila de revisão e 3 compras aguardando aprovação.',
   ]
   let previousPosition = -1
   for (const message of messages) {
@@ -93,4 +100,22 @@ test('preserva a ordem institucional, a pose oficial e a região de saudação a
   )
   assert.match(markup, /aria-labelledby="governance-banner-title"/)
   assert.match(markup, /aria-live="polite" aria-atomic="true"/)
+})
+
+test('distingue fila vazia, contagem indisponível e números no singular', () => {
+  const actor = { name: 'Camila Ribeiro', role: 'Auditora' }
+  assert.match(
+    renderBanner(actor, { pendingApprovals: 0, reviewQueueCount: 0 }),
+    /A fila de revisão está vazia e nenhuma compra aguarda aprovação/,
+  )
+  assert.match(
+    renderBanner(actor, { pendingApprovals: 1, reviewQueueCount: 1 }),
+    /Há 1 ocorrência na fila de revisão e 1 compra aguardando aprovação/,
+  )
+  const unavailable = renderBanner(actor, {
+    pendingApprovals: 1,
+    reviewQueueCount: null,
+  })
+  assert.match(unavailable, /Há 1 compra aguardando aprovação/)
+  assert.ok(!unavailable.includes('fila de revisão'))
 })

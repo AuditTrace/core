@@ -12,25 +12,54 @@ function isCount(value) {
   return Number.isSafeInteger(value) && value >= 0
 }
 
+function isDistribution(counts) {
+  return Object.keys(SEVERITY_LABELS).every(
+    (severity) =>
+      isCount(counts?.[severity]?.open) && isCount(counts[severity].total),
+  )
+}
+
+function isPolicy(policy) {
+  const coverage = policy?.evidenceCoverage
+  return (
+    typeof policy?.code === 'string' &&
+    policy.code.length > 0 &&
+    typeof policy.name === 'string' &&
+    isCount(policy.open) &&
+    isCount(policy.total) &&
+    isDistribution(policy.bySeverity) &&
+    isCount(coverage?.numerator) &&
+    isCount(coverage?.denominator) &&
+    coverage.numerator <= coverage.denominator &&
+    (coverage.denominator === 0
+      ? coverage.ratio === null
+      : Number.isFinite(coverage.ratio) &&
+        coverage.ratio >= 0 &&
+        coverage.ratio <= 1)
+  )
+}
+
 function hasDashboardData(data) {
   if (data?.source !== 'memory-demo') return false
-  const { purchases, alerts, suppliers, recentOpenAlerts, recentAuditEvents } =
-    data
+  const {
+    purchases,
+    alerts,
+    suppliers,
+    recentOpenAlerts,
+    recentOccurrences,
+    recentAuditEvents,
+  } = data
 
   return (
     isCount(purchases?.total) &&
     isCount(purchases?.byStatus?.pending_approval) &&
+    typeof purchases.pendingAmountCents === 'string' &&
+    /^\d+$/.test(purchases.pendingAmountCents) &&
     isCount(alerts?.open) &&
-    Object.keys(SEVERITY_LABELS).every((severity) =>
-      isCount(alerts.bySeverity?.[severity]?.open),
-    ) &&
+    isCount(alerts.openCritical) &&
+    isDistribution(alerts.bySeverity) &&
     Array.isArray(alerts.byPolicy) &&
-    alerts.byPolicy.every(
-      (policy) =>
-        typeof policy?.code === 'string' &&
-        typeof policy.name === 'string' &&
-        isCount(policy.open),
-    ) &&
+    alerts.byPolicy.every(isPolicy) &&
     isCount(suppliers?.critical) &&
     Array.isArray(suppliers.withOpenAlerts) &&
     suppliers.withOpenAlerts.every(
@@ -41,6 +70,7 @@ function hasDashboardData(data) {
         Object.hasOwn(SEVERITY_LABELS, supplier.highestSeverity),
     ) &&
     isValidAlertListPayload(recentOpenAlerts) &&
+    isValidAlertListPayload(recentOccurrences) &&
     Array.isArray(recentAuditEvents) &&
     recentAuditEvents.every(
       (event) =>

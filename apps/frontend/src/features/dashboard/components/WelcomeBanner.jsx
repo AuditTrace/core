@@ -1,16 +1,15 @@
 import { TraceMascot } from '@/shared/components/TraceMascot'
+import { describeWorkload } from '../services/dashboardPresentation.js'
 
-const welcomeMessageByRole = new Map([
-  ['Auditora', 'Acompanhe as decisões e os riscos do cenário.'],
-  ['Solicitante', 'Acompanhe suas solicitações e o andamento das compras.'],
-  ['Aprovador', 'Consulte as compras que aguardam sua decisão.'],
+const roleLabels = new Map([
+  ['Auditora', 'auditora'],
+  ['Solicitante', 'solicitante'],
+  ['Aprovador', 'aprovador'],
 ])
 
-function WelcomeBanner({ actor }) {
+function WelcomeBanner({ actor, pendingApprovals, reviewQueueCount }) {
   const firstName = actor?.name?.trim().split(/\s+/, 1)[0]
-  const welcomeMessage =
-    welcomeMessageByRole.get(actor?.role) ??
-    'Acompanhe as compras, os alertas e os riscos do cenário.'
+  const role = roleLabels.get(actor?.role)
 
   return (
     <section
@@ -48,7 +47,17 @@ function WelcomeBanner({ actor }) {
               {firstName ? `Olá, ${firstName}!` : 'Olá!'}
             </h2>
             <p className="mt-1 text-sm leading-snug text-pretty text-text-primary/90 sm:text-base">
-              {welcomeMessage}
+              {describeWorkload(
+                pendingApprovals,
+                reviewQueueCount,
+                actor?.role,
+              )}
+              {role && (
+                <>
+                  {' '}
+                  Você está atuando como <strong>{role}</strong>.
+                </>
+              )}
             </p>
           </div>
         </div>

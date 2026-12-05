@@ -195,7 +195,8 @@ function matchesNormalizedFilters(alert, filters) {
  *   alertQueue: {
  *     enqueue: (value: string) => number,
  *     dequeue: () => string | null,
- *     peek: () => string | null
+ *     peek: () => string | null,
+ *     toArray?: () => string[] // requerido para getReviewQueueSnapshot
  *   },
  *   auditWriter: {
  *     appendAuditEvent: (input: object) => Promise<object>
@@ -689,9 +690,26 @@ export function createAlertsService(dependencies) {
     }
   }
 
+  // The composition must hold its shared coordinator across both reads.
+  // A review outside the head can leave a reviewed ID behind pending alerts.
+  async function getReviewQueueSnapshot() {
+    const head = await peekNextAlert()
+    if (!head) return { count: 0, head }
+
+    const queuedIds = new Set(alertQueue.toArray())
+    let count = 0
+    for (const alert of await listAlerts()) {
+      if (queuedIds.has(alert.id) && alert.status !== ALERT_STATUSES.REVIEWED) {
+        count += 1
+      }
+    }
+    return { count, head }
+  }
+
   return {
     createAlert,
     peekNextAlert,
+    getReviewQueueSnapshot,
     reviewAlert,
     getAlert,
     listAlerts,

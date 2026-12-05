@@ -94,6 +94,7 @@ A infraestrutura compartilhada não implementa autenticação, dashboard nem os 
 | `GET /api/policies`                                    | Consultar políticas predefinidas.                                                                   | `200`                      |
 | `GET /api/alerts`                                      | Consultar alertas e aplicar filtros de leitura.                                                     | `200`                      |
 | `GET /api/alerts/next`                                 | Consultar cabeça FIFO sem removê-la.                                                                | `200`, `404` se vazia      |
+| `GET /api/alerts/queue/snapshot`                       | Consultar quantidade elegível e cabeça FIFO no mesmo recorte coordenado.                            | `200`, `500`, `503`        |
 | `POST /api/alerts/:alertId/reviews`                    | Registrar revisão; respeito à cabeça FIFO é proposta pendente.                                      | `200`, `404`, `409`        |
 | `GET /api/audit-events?purchaseId=PO-1042`             | Consultar eventos associados a uma compra; aceita também `supplierId` ou `order=asc\|desc`.         | `200`, `400`, `500`, `503` |
 | `GET /api/audit-events?supplierId=SUP-001`             | Consultar eventos associados a um fornecedor; `purchaseId` e `supplierId` não podem ser combinados. | `200`, `400`, `500`, `503` |
@@ -107,6 +108,8 @@ No demo integrado, `GET /api/purchases/demo-actors`, `GET /api/purchases/:purcha
 Nesse modo, a revisão de alerta usa o mesmo diretório de atores demonstrativos de Compras. Um `actorId` bem formado e ausente do diretório recebe `404 NOT_FOUND` na revisão.
 
 A exclusão de um fornecedor referenciado por uma compra responde `409 CONFLICT` no demo integrado. A criação de compra com fornecedor inexistente responde `404 SUPPLIER_NOT_FOUND`. Filtros e ordenações de Alertas não alteram a fila FIFO.
+
+No demo integrado, `GET /api/alerts/queue/snapshot` responde com `{ data: { count, head } }` e `Cache-Control: no-store`. A contagem considera os IDs da FIFO que ainda aguardam revisão. A cabeça usa a mesma projeção de alerta de `GET /api/alerts/next`, com vínculos de evidência confirmados. A fila vazia retorna `200` com `{ count: 0, head: null }` no recorte. Em `GET /api/alerts/next`, a fila vazia mantém o HTTP `404`, o código `NOT_FOUND` e a mensagem vigentes, com o discriminador aditivo `error.details.reason` igual a `"ALERT_QUEUE_EMPTY"`. A composição padrão devolve o `404 NOT_FOUND` de rota inexistente nessas rotas, sem esse motivo. Falhas do serviço preservam os erros padronizados.
 
 ### Resumo do Dashboard
 

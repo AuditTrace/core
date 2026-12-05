@@ -47,6 +47,7 @@ import {
   applyVisualAlertFilters,
   formatAlertDate,
   getDecisionLabel,
+  getReviewQueueErrorMessage,
   getSeverityLabel,
   getSeverityTone,
   getStatusLabel,
@@ -56,7 +57,12 @@ import {
 
 const VALID_TABS = new Set(['fila', 'todos', 'revisados'])
 const VALID_SEVERITIES = new Set(['all', ...Object.keys(SEVERITY_LABELS)])
-const VALID_POLICIES = new Set(['all', 'R01', 'R02', 'R03', 'R04'])
+const POLICY_LABELS = new Map([
+  ['R01', 'R01 — Valor pós-aprovação'],
+  ['R02', 'R02 — Autoaprovação'],
+  ['R03', 'R03 — Avaliação fornecedor'],
+  ['R04', 'R04 — Cadeia de risco'],
+])
 const VALID_STATUSES = new Set(['all', ...Object.keys(STATUS_LABELS)])
 const VALID_EVIDENCE_FILTERS = new Set(
   EVIDENCE_FILTER_OPTIONS.map((opt) => opt.value),
@@ -102,11 +108,7 @@ function AlertsPage() {
     VALID_SEVERITIES,
     'all',
   )
-  const policyFilter = sanitizeParam(
-    searchParams.get('politica'),
-    VALID_POLICIES,
-    'all',
-  )
+  const policyFilter = searchParams.get('politica')?.trim() || null
   const statusFilter = sanitizeParam(
     searchParams.get('status'),
     VALID_STATUSES,
@@ -179,6 +181,7 @@ function AlertsPage() {
 
     setHeadLoading(true)
     setHeadError('')
+    setApiHeadAlertId(null)
 
     try {
       const nextHead = await fetchNextAlert({
@@ -192,8 +195,7 @@ function AlertsPage() {
         return
       }
 
-      setApiHeadAlertId(isValidAlertPayload(nextHead) ? nextHead.id : null)
-      setHeadError('')
+      setApiHeadAlertId(nextHead?.id ?? null)
     } catch (nextError) {
       if (
         currentHeadRequestId !== nextHeadRequestIdRef.current ||
@@ -202,29 +204,11 @@ function AlertsPage() {
         return
       }
 
-      if (nextError?.code === 'REQUEST_TIMEOUT') {
-        setHeadError(
-          'Tempo limite excedido ao consultar a cabeça da fila FIFO.',
-        )
-        return
-      }
-
       if (nextError?.code === 'REQUEST_ABORTED') {
         return
       }
 
-      if (nextError?.status === 404 || nextError?.code === 'NOT_FOUND') {
-        setApiHeadAlertId(null)
-        setHeadError('')
-        return
-      }
-
-      setHeadError(
-        translateApiError(
-          nextError,
-          'Não foi possível confirmar a cabeça da fila FIFO.',
-        ),
-      )
+      setHeadError(getReviewQueueErrorMessage(nextError))
     } finally {
       if (
         currentHeadRequestId === nextHeadRequestIdRef.current &&
@@ -458,6 +442,8 @@ function AlertsPage() {
       sortOrder,
     ],
   )
+  const fifoFromApi = activeTab === 'fila' && !isDemoMode
+  const queueEmpty = fifoFromApi && !apiHeadAlertId && summary.pending === 0
 
   async function handleSubmitReview({
     alertId,
@@ -580,7 +566,7 @@ function AlertsPage() {
 
   const hasActiveFilters =
     severityFilter !== 'all' ||
-    policyFilter !== 'all' ||
+    policyFilter !== null ||
     statusFilter !== 'all' ||
     evidenceFilter !== 'all' ||
     searchFilter.trim() !== '' ||
@@ -769,9 +755,12 @@ function AlertsPage() {
               </Select>
 
               <Select
-                value={policyFilter}
+                value={policyFilter === null ? 'all' : `policy:${policyFilter}`}
                 onValueChange={(value) =>
-                  updateUrlParam('politica', value, 'all')
+                  updateUrlParam(
+                    'politica',
+                    value === 'all' ? null : value.slice('policy:'.length),
+                  )
                 }
               >
                 <SelectTrigger aria-label="Filtrar por política">
@@ -779,12 +768,16 @@ function AlertsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">Todas as políticas</SelectItem>
-                  <SelectItem value="R01">R01 — Valor pós-aprovação</SelectItem>
-                  <SelectItem value="R02">R02 — Autoaprovação</SelectItem>
-                  <SelectItem value="R03">
-                    R03 — Avaliação fornecedor
-                  </SelectItem>
-                  <SelectItem value="R04">R04 — Cadeia de risco</SelectItem>
+                  {[...POLICY_LABELS].map(([code, label]) => (
+                    <SelectItem key={code} value={`policy:${code}`}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                  {policyFilter && !POLICY_LABELS.has(policyFilter) && (
+                    <SelectItem value={`policy:${policyFilter}`}>
+                      {policyFilter}
+                    </SelectItem>
+                  )}
                 </SelectContent>
               </Select>
 
@@ -922,27 +915,37 @@ function AlertsPage() {
                 />
               )}
 
-              {!loading && !errorMessage && visibleAlerts.length === 0 && (
-                <EmptyState
-                  title="Nenhum alerta encontrado para esta consulta"
-                  description={
-                    hasActiveFilters
-                      ? 'Nenhum item corresponde aos filtros selecionados nesta aba.'
-                      : 'Não há alertas disponíveis nesta aba no momento.'
-                  }
-                  action={
-                    hasActiveFilters && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={clearFilters}
-                      >
-                        Limpar filtros
-                      </Button>
-                    )
-                  }
-                />
-              )}
+              {!loading &&
+                !errorMessage &&
+                visibleAlerts.length === 0 &&
+                (!fifoFromApi || (!headLoading && !headError)) && (
+                  <EmptyState
+                    title={
+                      queueEmpty
+                        ? 'Nenhuma ocorrência na fila'
+                        : 'Nenhum alerta encontrado para esta consulta'
+                    }
+                    description={
+                      queueEmpty
+                        ? 'Novos alertas pendentes aparecerão aqui.'
+                        : hasActiveFilters
+                          ? 'Nenhum item corresponde aos filtros selecionados nesta aba.'
+                          : 'Não há alertas disponíveis nesta aba no momento.'
+                    }
+                    action={
+                      !queueEmpty &&
+                      hasActiveFilters && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={clearFilters}
+                        >
+                          Limpar filtros
+                        </Button>
+                      )
+                    }
+                  />
+                )}
 
               {!loading && !errorMessage && visibleAlerts.length > 0 && (
                 <ul className="space-y-3">

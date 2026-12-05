@@ -775,9 +775,25 @@ test('the demo starts empty per app instance and requires explicit selection', a
   assert.equal((await request('/purchases'))[0].id, purchase.id)
   assert.deepEqual(await otherDemo('/purchases'), [])
   assert.deepEqual(await otherDemo('/audit-events'), [])
-  assert.equal((await otherDemo('/alerts/next', 404)).code, 'NOT_FOUND')
+  assert.deepEqual(await otherDemo('/alerts/next', 404), {
+    code: 'NOT_FOUND',
+    message: 'No pending alerts in the FIFO queue.',
+    details: { reason: 'ALERT_QUEUE_EMPTY' },
+  })
+  assert.deepEqual(await otherDemo('/alerts/queue/snapshot'), {
+    count: 0,
+    head: null,
+  })
   assert.equal((await normalApi('/purchases', 404)).code, 'NOT_FOUND')
   assert.equal((await normalApi('/alerts', 404)).code, 'NOT_FOUND')
+  assert.deepEqual(await normalApi('/alerts/next', 404), {
+    code: 'NOT_FOUND',
+    message: 'Route not found.',
+  })
+  assert.equal(
+    (await normalApi('/alerts/queue/snapshot', 404)).details,
+    undefined,
+  )
   assert.equal(
     (await normalApi('/dashboard/summary', 503, { persistence: null })).code,
     'DASHBOARD_UNAVAILABLE',
@@ -793,6 +809,114 @@ test('the demo starts empty per app instance and requires explicit selection', a
     'AuditTrace API is operational',
   )
 })
+
+for (const operation of ['creation', 'last-alert review']) {
+  test(
+    `the FIFO snapshot holds the coordinator during concurrent ${operation}`,
+    { timeout: 5000 },
+    async (t) => {
+      const countStarted = Promise.withResolvers()
+      const resumeCount = Promise.withResolvers()
+      const writeArrived = Promise.withResolvers()
+      const auditRepository = createInMemoryAuditRepository()
+      let pauseCount = false
+      let writePath
+      let writes = 0
+      const request = await startApi(
+        t,
+        {
+          demo: true,
+          demoDependencies: {
+            createAlertRepository() {
+              const repository = createInMemoryAlertRepository()
+              return {
+                ...repository,
+                async findAll(params) {
+                  if (pauseCount) {
+                    pauseCount = false
+                    countStarted.resolve()
+                    await resumeCount.promise
+                  }
+                  return repository.findAll(params)
+                },
+              }
+            },
+            auditRepository: {
+              ...auditRepository,
+              save(event) {
+                writes += 1
+                return auditRepository.save(event)
+              },
+            },
+          },
+        },
+        ({ url }) => {
+          if (url === writePath) writeArrived.resolve()
+        },
+      )
+
+      const post = (path, status, body) =>
+        request(path, status, { method: 'POST', body })
+      const createPurchase = () =>
+        post('/purchases', 201, {
+          requesterId: 'USR-004',
+          supplierId: 'SUP-001',
+          amountCents: 100,
+        })
+      const approval = (purchase) => `/purchases/${purchase.id}/approvals`
+      const approvalInput = { actorId: 'USR-004' }
+      const review = (id) => `/alerts/${id}/reviews`
+      const reviewInput = {
+        actorId: 'USR-001',
+        justification: 'Revisão durante a leitura.',
+      }
+      const snapshotPath = '/alerts/queue/snapshot'
+      const blocked = await post(
+        approval(await createPurchase()),
+        409,
+        approvalInput,
+      )
+      const firstId = blocked.details.alertId
+      const firstHead = await request('/alerts/next')
+      const isCreation = operation === 'creation'
+      const path = isCreation
+        ? approval(await createPurchase())
+        : review(firstId)
+      const priorWrites = writes
+      writePath = `/api${path}`
+      pauseCount = true
+      const snapshot = request(snapshotPath)
+      let mutation
+      try {
+        await Promise.race([countStarted.promise, snapshot])
+        mutation = isCreation
+          ? post(path, 409, approvalInput)
+          : post(path, 200, reviewInput)
+        await Promise.race([writeArrived.promise, mutation])
+        await setImmediate()
+        assert.equal(writes, priorWrites)
+      } finally {
+        resumeCount.resolve()
+      }
+
+      const [beforeWrite, result] = await Promise.all([snapshot, mutation])
+      assert.deepEqual(beforeWrite, { count: 1, head: firstHead })
+      if (isCreation) {
+        assert.deepEqual(await request(snapshotPath), {
+          count: 2,
+          head: firstHead,
+        })
+        await post(review(result.details.alertId), 200, reviewInput)
+        assert.deepEqual(await request(snapshotPath), {
+          count: 1,
+          head: firstHead,
+        })
+        await post(review(firstId), 200, reviewInput)
+      }
+      assert.deepEqual(await request(snapshotPath), { count: 0, head: null })
+    },
+  )
+}
 
 test(
   'dashboard waits for concurrent approval invalidation before reading the full snapshot',

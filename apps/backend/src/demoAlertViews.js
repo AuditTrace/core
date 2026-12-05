@@ -37,6 +37,13 @@ export function createDemoAlertViews(alertsService, auditService) {
       const alert = await alertsService.peekNextAlert()
       return alert && withEvidence(alert, await indexEvidence(alert.id))
     },
+    async getReviewQueueSnapshot() {
+      const { count, head } = await alertsService.getReviewQueueSnapshot()
+      return {
+        count,
+        head: head && withEvidence(head, await indexEvidence(head.id)),
+      }
+    },
     async reviewAlert(params) {
       const alertId =
         typeof params?.alertId === 'string' && params.alertId.trim()
