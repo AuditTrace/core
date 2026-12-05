@@ -36,6 +36,7 @@ function createFakeSupabaseClient({
   forcedTransportError = null,
   onAlertsSelect = null,
   failOnEvidenceTable = false,
+  maxRows = 1000,
 } = {}) {
   const alerts = initialAlerts.map((row) => ({ ...row }))
   const evidence = initialEvidence.map((row) => ({ ...row }))
@@ -139,10 +140,11 @@ function createFakeSupabaseClient({
       }
 
       if (state.rangeFrom !== null && state.rangeTo !== null) {
-        rows = rows.slice(state.rangeFrom, state.rangeTo + 1)
+        const end = Math.min(state.rangeTo + 1, state.rangeFrom + maxRows)
+        rows = rows.slice(state.rangeFrom, end)
       } else {
-        // Simula o limite padrão de 1000 linhas do Supabase/PostgREST sem .range()
-        rows = rows.slice(0, 1000)
+        // Simula o limite padrão de linhas do Supabase/PostgREST sem .range()
+        rows = rows.slice(0, maxRows)
       }
 
       return { data: rows, error: null }
@@ -345,8 +347,35 @@ async function runSupabaseAlertRepositoryTests() {
     found?.id === 'A-010' &&
       found.status === 'Open' &&
       found.queuePosition === 10 &&
+      found.evidenceAvailable === true &&
       JSON.stringify(found.evidenceIds) === JSON.stringify(['E-201', 'E-202']),
     'findById must map row and attach linked evidenceIds via FK select',
+  )
+
+  // Registro legado com evidence_available=true no banco mas sem vínculos em public.evidence
+  const staleFlagRepo = createSupabaseAlertRepository({
+    getClient: () =>
+      createFakeSupabaseClient({
+        initialAlerts: [
+          {
+            id: 'A-LEGACY',
+            queue_position: 1,
+            policy_code: 'R01',
+            subject_id: 'PO-LEGACY',
+            title: 'Sem vínculo real',
+            evidence_available: true,
+            severity: 'medium',
+            status: 'open',
+          },
+        ],
+        initialEvidence: [],
+      }),
+  })
+  const legacyAlert = await staleFlagRepo.findById('A-LEGACY')
+  assert(
+    legacyAlert?.evidenceIds.length === 0 &&
+      legacyAlert.evidenceAvailable === false,
+    'evidenceAvailable must be derived from evidenceIds.length > 0 even when DB flag is true',
   )
   assert((await repo.has('A-010')) === true, 'has must return true for A-010')
   assert(
@@ -610,6 +639,23 @@ async function runSupabaseAlertRepositoryTests() {
       paginatedQueue.size() === 1001 &&
       paginatedQueue.toArray()[1000] === 'A-1001',
     'findAll, listPendingForFifo and rehydrateQueue must paginate past 1000 rows in deterministic order',
+  )
+
+  // Paginação quando o limite do servidor Supabase (ex.: maxRows=300) é menor que pageSize (1000)
+  const cappedServerRepo = createSupabaseAlertRepository({
+    getClient: () =>
+      createFakeSupabaseClient({ initialAlerts: manyAlerts, maxRows: 300 }),
+  })
+  const cappedAll = await cappedServerRepo.findAll()
+  const cappedQueue = createAlertQueue()
+  const cappedRehydrated = await cappedServerRepo.rehydrateQueue(cappedQueue)
+  assert(
+    cappedAll.length === 1001 &&
+      cappedAll[300].id === 'A-0301' &&
+      cappedAll[1000].id === 'A-1001' &&
+      cappedRehydrated.length === 1001 &&
+      cappedQueue.size() === 1001,
+    'fetchAllPages must continue paginating until an empty page when server maxRows < pageSize',
   )
 
   // Falha em página intermediária de rehydrateQueue preserva fila existente
