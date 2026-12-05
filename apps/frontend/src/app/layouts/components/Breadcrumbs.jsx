@@ -5,30 +5,22 @@ import { cn } from '@/lib/utils'
 
 function Breadcrumbs({ className }) {
   const { pathname } = useLocation()
-  const { groupLabel, label, to } = getRouteInfo(pathname)
+  const { groupLabel, label, to } = getRouteInfo(
+    pathname.toLowerCase().replace(/\/+$/, ''),
+  )
 
   if (!to) return null
 
   return (
     <nav aria-label="Trilha de navegação" className={cn('min-w-0', className)}>
-      <ol className="flex min-w-0 items-center gap-2 text-sm">
+      <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs leading-4">
         {groupLabel && (
-          <li className="hidden shrink-0 text-text-secondary sm:block">
+          <li className="flex items-center gap-1.5 text-text-secondary">
             {groupLabel}
+            <ChevronRight aria-hidden="true" className="size-3 opacity-70" />
           </li>
         )}
-        {groupLabel && (
-          <li
-            aria-hidden="true"
-            className="hidden text-text-secondary/60 sm:block"
-          >
-            <ChevronRight className="size-4" />
-          </li>
-        )}
-        <li
-          aria-current="page"
-          className="truncate font-medium text-text-primary"
-        >
+        <li aria-current="page" className="font-semibold text-text-primary">
           {label}
         </li>
       </ol>

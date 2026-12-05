@@ -18,6 +18,12 @@ export const STATUS_LABELS = Object.freeze({
   Reviewed: 'Revisado',
 })
 
+const statusTones = {
+  Open: 'warning',
+  'Under review': 'info',
+  Reviewed: 'success',
+}
+
 export const DECISION_LABELS = Object.freeze({
   acknowledged: 'Reconhecer',
   approved: 'Aprovar',
@@ -66,6 +72,10 @@ export function getSeverityWeight(severity) {
 
 export function getStatusLabel(status) {
   return safeLookup(STATUS_LABELS, status, status || '—')
+}
+
+export function getStatusTone(status) {
+  return safeLookup(statusTones, status, 'neutral')
 }
 
 export function getDecisionLabel(decision) {

@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { Link } from 'react-router'
-import { RiskBadge } from '@/shared/components'
+import { RiskBadge, StatusBadge } from '@/shared/components'
 import {
   Badge,
   Button,
@@ -26,12 +26,18 @@ const supplierLinks = {
 
 function PolicySeverity({ severity }) {
   return severity ? (
-    <RiskBadge
-      tone={severity === 'medium' ? 'moderate' : severity}
-      label={severityLabels[severity]}
-    />
+    <RiskBadge tone={severity} label={severityLabels[severity]} />
   ) : (
     <Badge variant="outline">Severidade não informada</Badge>
+  )
+}
+
+function PolicyStatus({ active }) {
+  return (
+    <StatusBadge
+      tone={active ? 'success' : 'neutral'}
+      label={active ? 'Ativa' : 'Inativa'}
+    />
   )
 }
 
@@ -73,7 +79,7 @@ function PolicyDetailSheet({ policy, onClose, returnFocus }) {
             {policy.control && (
               <Badge variant="outline">{policy.control}</Badge>
             )}
-            {!policy.active && <Badge variant="outline">Inativa</Badge>}
+            <PolicyStatus active={policy.active} />
           </div>
           <dl className="space-y-4">
             {[
@@ -114,4 +120,4 @@ function PolicyDetailSheet({ policy, onClose, returnFocus }) {
   )
 }
 
-export { PolicyDetailSheet, PolicySeverity }
+export { PolicyDetailSheet, PolicySeverity, PolicyStatus }

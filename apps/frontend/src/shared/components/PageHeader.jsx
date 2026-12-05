@@ -1,30 +1,25 @@
 import { cn } from '@/lib/utils'
 
-function PageHeader({ title, description, eyebrow, actions, className }) {
+function PageHeader({ title, description, actions, className }) {
   return (
     <header
       className={cn(
-        'flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between',
+        'flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-6',
         className,
       )}
     >
       <div className="min-w-0">
-        {eyebrow && (
-          <p className="mb-1 text-xs font-semibold tracking-wide text-primary">
-            {eyebrow}
-          </p>
-        )}
-        <h1 className="font-heading text-2xl leading-tight font-bold tracking-tight text-text-primary sm:text-3xl">
+        <h1 className="font-heading text-[1.625rem] leading-tight font-bold tracking-tight text-text-primary sm:text-[2rem]">
           {title}
         </h1>
         {description && (
-          <p className="mt-1.5 max-w-3xl text-sm text-text-secondary">
+          <p className="mt-1 max-w-[72ch] text-sm leading-relaxed text-text-secondary">
             {description}
           </p>
         )}
       </div>
       {actions && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 sm:max-w-[45%] sm:shrink-0 sm:justify-end">
           {actions}
         </div>
       )}

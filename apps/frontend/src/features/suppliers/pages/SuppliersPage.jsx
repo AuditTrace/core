@@ -14,8 +14,21 @@ import {
   Pencil,
 } from 'lucide-react'
 import { useSearchParams } from 'react-router'
+import {
+  MetricCard,
+  PageHeader,
+  RiskBadge,
+  StatusBadge,
+} from '@/shared/components'
+import { Badge } from '@/shared/components/ui/badge'
 import { Button } from '@/shared/components/ui/button'
 import { Card, CardContent } from '@/shared/components/ui/card'
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@/shared/components/ui/tabs'
 import { DependencyTree } from '@/features/suppliers/components/DependencyTree'
 import { SecurityAssessmentDialog } from '@/features/suppliers/components/SecurityAssessmentDialog'
 import { SupplierFormDialog } from '@/features/suppliers/components/SupplierFormDialog'
@@ -33,13 +46,6 @@ const riskLabels = {
   medium: 'Médio',
   high: 'Alto',
   unassessed: 'Sem avaliação',
-}
-
-const riskStyles = {
-  low: 'bg-emerald-100 text-emerald-800',
-  medium: 'bg-amber-100 text-amber-800',
-  high: 'bg-rose-100 text-rose-800',
-  unassessed: 'bg-slate-100 text-slate-700',
 }
 
 const criticalityLabels = {
@@ -66,18 +72,15 @@ function getFindingDescription(finding) {
   return `Risco ${level} identificado na cadeia de fornecimento.`
 }
 
-function RiskBadge({ level }) {
+function SupplierRiskBadge({ level }) {
   return (
-    <span
-      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${riskStyles[level] ?? riskStyles.unassessed}`}
-    >
-      {level === 'high' || level === 'unassessed' ? (
-        <AlertTriangle aria-hidden="true" className="size-3.5" />
-      ) : (
-        <ShieldCheck aria-hidden="true" className="size-3.5" />
-      )}
-      {riskLabels[level] ?? riskLabels.unassessed}
-    </span>
+    <RiskBadge
+      label={riskLabels[level] ?? riskLabels.unassessed}
+      tone={riskLabels[level] ? level : 'unassessed'}
+      icon={
+        level === 'high' || level === 'unassessed' ? AlertTriangle : ShieldCheck
+      }
+    />
   )
 }
 
@@ -341,90 +344,70 @@ function SuppliersPage() {
   }
 
   return (
-    <div className="space-y-7">
-      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div>
-          <div className="mb-2 flex items-center gap-2 text-sm text-muted-foreground">
-            <ShieldCheck aria-hidden="true" className="size-4" />
-            Governança e riscos
-          </div>
-          <h1 className="text-3xl font-semibold tracking-tight">
-            Fornecedores
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            Gerencie avaliações de segurança e acompanhe riscos diretos e
-            indiretos na cadeia de fornecimento.
-          </p>
-        </div>
-        <Button onClick={() => setSupplierForm('new')}>
-          <Plus aria-hidden="true" />
-          Novo fornecedor
-        </Button>
-      </header>
+    <Tabs
+      value={activeTab}
+      onValueChange={changeTab}
+      className="block space-y-5 sm:space-y-6"
+    >
+      <PageHeader
+        title="Fornecedores"
+        description="Gerencie avaliações de segurança e acompanhe riscos diretos e indiretos na cadeia de fornecimento."
+        actions={
+          <Button type="button" onClick={() => setSupplierForm('new')}>
+            <Plus aria-hidden="true" />
+            Novo fornecedor
+          </Button>
+        }
+      />
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Card className="gap-0 py-0">
-          <CardContent className="flex items-center gap-4 py-5">
-            <span className="grid size-11 place-items-center rounded-lg bg-slate-100 text-slate-700">
-              <Building2 aria-hidden="true" className="size-5" />
-            </span>
-            <div>
-              <p className="text-sm text-muted-foreground">
-                Fornecedores cadastrados
-              </p>
-              <p className="mt-1 text-2xl font-semibold">{suppliers.length}</p>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="gap-0 py-0">
-          <CardContent className="flex items-center gap-4 py-5">
-            <span className="grid size-11 place-items-center rounded-lg bg-emerald-100 text-emerald-800">
-              <ClipboardCheck aria-hidden="true" className="size-5" />
-            </span>
-            <div>
-              <p className="text-sm text-muted-foreground">
-                Avaliações vigentes
-              </p>
-              <p className="mt-1 text-2xl font-semibold">
-                {currentAssessments}
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="gap-0 py-0">
-          <CardContent className="flex items-center gap-4 py-5">
-            <span className="grid size-11 place-items-center rounded-lg bg-amber-100 text-amber-800">
-              <ShieldAlert aria-hidden="true" className="size-5" />
-            </span>
-            <div>
-              <p className="text-sm text-muted-foreground">
-                Com risco ou sem avaliação
-              </p>
-              <p className="mt-1 text-2xl font-semibold">{riskySuppliers}</p>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      <section
+        aria-label="Indicadores de fornecedores"
+        className="grid gap-3 min-[390px]:grid-cols-2 min-[390px]:max-md:[&>:last-child]:col-span-full md:grid-cols-3"
+      >
+        <MetricCard
+          label="Fornecedores cadastrados"
+          value={suppliers.length}
+          icon={Building2}
+        />
+        <MetricCard
+          label="Avaliações vigentes"
+          value={currentAssessments}
+          icon={ClipboardCheck}
+          tone="success"
+        />
+        <MetricCard
+          label="Com risco ou sem avaliação"
+          value={riskySuppliers}
+          hint="Risco médio, alto ou sem avaliação"
+          icon={ShieldAlert}
+          tone="warning"
+        />
+      </section>
 
-      <div className="flex gap-1 overflow-x-auto border-b" role="tablist">
+      <TabsList
+        aria-label="Seções de fornecedores"
+        className="grid h-auto w-full grid-cols-3 items-stretch justify-start gap-1 rounded-none border-b bg-transparent p-0 sm:flex sm:flex-wrap"
+      >
         {tabs.map(({ id, label, icon: Icon }) => (
-          <button
-            aria-selected={activeTab === id}
-            className={`flex shrink-0 items-center gap-2 border-b-2 px-3 py-3 text-sm font-medium transition-colors ${
-              activeTab === id
-                ? 'border-primary text-foreground'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
-            }`}
+          <TabsTrigger
+            className="h-auto min-w-0 gap-2 rounded-none border-b-2 border-transparent px-1 py-2.5 text-center text-xs leading-4 transition-colors focus-visible:ring-inset data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none sm:px-3 sm:py-3 sm:text-sm"
             key={id}
-            onClick={() => changeTab(id)}
-            role="tab"
-            type="button"
+            value={id}
           >
-            <Icon aria-hidden="true" className="size-4" />
+            <Icon
+              aria-hidden="true"
+              className="hidden size-4 shrink-0 sm:block"
+            />
             {label}
-          </button>
+          </TabsTrigger>
         ))}
-      </div>
+      </TabsList>
+
+      {tabs
+        .filter(({ id }) => id !== activeTab)
+        .map(({ id }) => (
+          <TabsContent key={id} value={id} hidden />
+        ))}
 
       {errorMessage && (
         <div
@@ -451,18 +434,20 @@ function SuppliersPage() {
       )}
 
       {isLoading ? (
-        <div
-          aria-label="Carregando fornecedores"
-          className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground"
-          role="status"
-        >
-          <LoaderCircle aria-hidden="true" className="size-5 animate-spin" />
-          Carregando dados dos fornecedores…
-        </div>
+        <TabsContent value={activeTab} tabIndex={-1}>
+          <div
+            aria-label="Carregando fornecedores"
+            className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground"
+            role="status"
+          >
+            <LoaderCircle aria-hidden="true" className="size-5 animate-spin" />
+            Carregando dados dos fornecedores…
+          </div>
+        </TabsContent>
       ) : (
         <>
           {activeTab === 'list' && (
-            <section aria-label="Lista de fornecedores" className="space-y-4">
+            <TabsContent value="list" className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
                 <input
                   aria-label="Buscar fornecedor"
@@ -578,19 +563,30 @@ function SuppliersPage() {
                             </p>
                           </td>
                           <td className="px-4 py-4">
-                            {criticalityLabels[supplier.criticality]}
+                            <Badge variant="outline">
+                              {criticalityLabels[supplier.criticality]}
+                            </Badge>
                           </td>
                           <td className="px-4 py-4">
-                            <span className="text-xs text-muted-foreground">
-                              {supplier.assessmentStatus === 'current'
-                                ? `Vigente até ${formatDate(supplier.assessment.expiresAt)}`
-                                : supplier.assessmentStatus === 'expired'
-                                  ? `Vencida em ${formatDate(supplier.assessment.expiresAt)}`
-                                  : 'Não avaliado'}
-                            </span>
+                            <StatusBadge
+                              tone={
+                                supplier.assessmentStatus === 'current'
+                                  ? 'success'
+                                  : supplier.assessmentStatus === 'expired'
+                                    ? 'warning'
+                                    : 'neutral'
+                              }
+                              label={
+                                supplier.assessmentStatus === 'current'
+                                  ? `Vigente até ${formatDate(supplier.assessment.expiresAt)}`
+                                  : supplier.assessmentStatus === 'expired'
+                                    ? `Vencida em ${formatDate(supplier.assessment.expiresAt)}`
+                                    : 'Não avaliado'
+                              }
+                            />
                           </td>
                           <td className="px-4 py-4">
-                            <RiskBadge level={supplier.riskLevel} />
+                            <SupplierRiskBadge level={supplier.riskLevel} />
                             {supplier.assessment && (
                               <span className="ml-2 text-xs text-muted-foreground">
                                 {supplier.assessment.score}%
@@ -637,11 +633,11 @@ function SuppliersPage() {
                   </table>
                 </div>
               )}
-            </section>
+            </TabsContent>
           )}
 
           {activeTab === 'assessments' && (
-            <section className="space-y-4">
+            <TabsContent value="assessments" className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="font-semibold">Avaliações de segurança</h2>
@@ -687,7 +683,7 @@ function SuppliersPage() {
                             {formatDate(supplier.assessment?.expiresAt)}
                           </td>
                           <td className="px-4 py-4">
-                            <RiskBadge level={supplier.riskLevel} />
+                            <SupplierRiskBadge level={supplier.riskLevel} />
                             {supplier.assessment && (
                               <span className="ml-2 text-xs text-muted-foreground">
                                 {supplier.assessment.score}%
@@ -712,11 +708,11 @@ function SuppliersPage() {
                   </table>
                 </div>
               )}
-            </section>
+            </TabsContent>
           )}
 
           {activeTab === 'dependencies' && (
-            <section className="space-y-5">
+            <TabsContent value="dependencies" className="space-y-5">
               <Card className="gap-0 py-0">
                 <CardContent className="space-y-4 py-5">
                   <div>
@@ -729,8 +725,8 @@ function SuppliersPage() {
                       do backend.
                     </p>
                   </div>
-                  <div className="grid gap-3 md:grid-cols-[1fr_auto_1fr_auto] md:items-end">
-                    <label className="space-y-1.5 text-sm font-medium">
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] md:items-end">
+                    <label className="min-w-0 space-y-1.5 text-sm font-medium">
                       Fornecedor de referência
                       <select
                         className="h-10 w-full rounded-md border bg-background px-3 font-normal"
@@ -753,7 +749,7 @@ function SuppliersPage() {
                     <span className="pb-2 text-center text-xs text-muted-foreground">
                       depende de
                     </span>
-                    <label className="space-y-1.5 text-sm font-medium">
+                    <label className="min-w-0 space-y-1.5 text-sm font-medium">
                       Adicionar dependência
                       <select
                         className="h-10 w-full rounded-md border bg-background px-3 font-normal"
@@ -792,7 +788,7 @@ function SuppliersPage() {
               </Card>
 
               {dependencyRoot ? (
-                <div className="grid gap-5 lg:grid-cols-[1.2fr_0.8fr]">
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
                   <Card className="gap-0 py-0">
                     <CardContent className="py-5">
                       {isAnalysisLoading ? (
@@ -823,7 +819,7 @@ function SuppliersPage() {
                               className="flex items-center justify-between gap-3 rounded-lg bg-muted/50 px-3 py-2 text-sm"
                               key={relatedId}
                             >
-                              <span>
+                              <span className="min-w-0 wrap-anywhere">
                                 {supplierById.get(relatedId)?.name ?? relatedId}
                               </span>
                               <Button
@@ -935,7 +931,7 @@ function SuppliersPage() {
                   Cadastre fornecedores para modelar suas dependências.
                 </EmptyState>
               )}
-            </section>
+            </TabsContent>
           )}
         </>
       )}
@@ -963,7 +959,7 @@ function SuppliersPage() {
           supplier={assessmentSupplier}
         />
       )}
-    </div>
+    </Tabs>
   )
 }
 

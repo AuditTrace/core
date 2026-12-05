@@ -19,10 +19,16 @@ import {
 import {
   PolicyDetailSheet,
   PolicySeverity,
+  PolicyStatus,
 } from '../components/PolicyDetailSheet'
 import { PolicyReferences } from '../components/PolicyReferences'
 import { filterPolicies, policyModules } from '../data/policyCatalog'
 import { getPolicies } from '../services/policyService'
+
+const policyTabs = [
+  { value: 'regras', label: 'Regras de controle' },
+  { value: 'referencias', label: 'Referências e padrões' },
+]
 
 function PolicyCatalog({
   source,
@@ -193,9 +199,12 @@ function PolicyCatalog({
                   setSelectedCode(policy.code)
                 }}
               >
-                <span className="min-w-10 max-w-20 rounded-lg bg-primary-soft px-2 py-2 text-center text-xs font-bold wrap-anywhere text-primary-deep">
+                <Badge
+                  variant="secondary"
+                  className="min-w-10 max-w-20 text-center wrap-anywhere whitespace-normal"
+                >
                   {policy.code}
-                </span>
+                </Badge>
                 <span className="min-w-0 space-y-1">
                   <span className="block text-sm font-semibold wrap-anywhere">
                     {policy.name}
@@ -219,7 +228,7 @@ function PolicyCatalog({
                     {policyModules[policy.module] ?? 'Módulo não informado'}
                   </Badge>
                   <PolicySeverity severity={policy.severity} />
-                  {!policy.active && <Badge variant="outline">Inativa</Badge>}
+                  <PolicyStatus active={policy.active} />
                 </span>
               </button>
             </li>
@@ -261,7 +270,7 @@ function PoliciesPage() {
   }
 
   return (
-    <div className="min-w-0 space-y-5">
+    <div className="min-w-0 space-y-5 sm:space-y-6">
       <PageHeader
         title="Políticas e padrões"
         description="Consulte os controles monitorados e suas referências de governança e segurança."
@@ -282,24 +291,21 @@ function PoliciesPage() {
         onValueChange={(value) =>
           updateParams({ aba: value === 'regras' ? '' : value })
         }
-        className="gap-4"
+        className="gap-5 sm:gap-6"
       >
         <TabsList
           aria-label="Políticas e padrões"
-          className="h-auto max-w-full self-start"
+          className="flex h-auto w-full items-stretch justify-start gap-1 rounded-none border-b bg-transparent p-0"
         >
-          <TabsTrigger
-            className="h-auto min-h-8 px-2 text-center sm:px-3"
-            value="regras"
-          >
-            Regras de controle
-          </TabsTrigger>
-          <TabsTrigger
-            className="h-auto min-h-8 px-2 text-center sm:px-3"
-            value="referencias"
-          >
-            Referências e padrões
-          </TabsTrigger>
+          {policyTabs.map(({ value, label }) => (
+            <TabsTrigger
+              key={value}
+              value={value}
+              className="h-auto min-w-0 rounded-none border-b-2 border-transparent px-3 py-3 text-center transition-none focus-visible:ring-inset data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+            >
+              {label}
+            </TabsTrigger>
+          ))}
         </TabsList>
         <TabsContent ref={catalogTabRef} value="regras" className="space-y-4">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-primary/15 bg-primary-soft/60 px-3 py-2.5 text-primary-deep sm:px-4">

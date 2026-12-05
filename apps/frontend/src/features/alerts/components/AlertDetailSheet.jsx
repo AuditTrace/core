@@ -17,6 +17,7 @@ import {
   getSeverityLabel,
   getSeverityTone,
   getStatusLabel,
+  getStatusTone,
 } from '../utils/alertPresentation'
 
 function AlertDetailSheet({
@@ -56,7 +57,10 @@ function AlertDetailSheet({
               label={getSeverityLabel(alert.severity)}
               tone={getSeverityTone(alert.severity)}
             />
-            <StatusBadge label={getStatusLabel(alert.status)} />
+            <StatusBadge
+              label={getStatusLabel(alert.status)}
+              tone={getStatusTone(alert.status)}
+            />
           </div>
           <SheetTitle className="mt-2 text-left text-lg">
             {alert.title}

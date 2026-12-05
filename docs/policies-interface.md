@@ -10,6 +10,8 @@ A PR #38 incorporou o catálogo e o endpoint de Políticas à `develop`. A PR #4
 
 ## Dados e navegação
 
+O refinamento global conserva o catálogo completo da PR #40 e usa o `PageHeader` compartilhado, as abas Radix com o indicador sublinhado e os badges compartilhados de severidade e situação. A suíte de navegador verifica a troca de abas, a recuperação da consulta e o foco do painel durante a navegação contextual.
+
 `/politicas-e-padroes` consulta a API por padrão. **Abrir demonstração** acrescenta `fonte=demo` à URL e usa somente o catálogo local, sem precisar do backend. **Consultar API** retorna à fonte padrão. Links com `fonte=api` também consultam a API. A interface lê `aba=referencias`, `busca` e `modulo=compras|fornecedores`. O parâmetro legado `aba=references` também abre a segunda aba. Ao trocar de fonte, o catálogo fecha o painel, descarta a seleção e cancela a consulta em andamento. Os filtros são preservados.
 
 O consumidor chama o cliente compartilhado em `GET /api/policies`. O endpoint retorna `{ data: [{ code, name, description, iso27001Reference, active }] }`. O código identifica a política, os quatro campos textuais devem ser preenchidos e `active` é booleano. A interface rejeita respostas com formato inválido ou códigos duplicados e permite nova tentativa. Uma lista vazia é um resultado válido. Falhas na consulta são exibidas no modo API, sem troca automática para a demonstração.

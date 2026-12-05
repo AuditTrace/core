@@ -248,7 +248,7 @@ function AuditPage() {
   }
 
   return (
-    <div className="min-w-0 space-y-5">
+    <div className="min-w-0 space-y-5 sm:space-y-6">
       <div ref={headerRef} tabIndex={-1} className="outline-none">
         <PageHeader
           title="Auditoria"

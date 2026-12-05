@@ -14,7 +14,6 @@ import { getSeverityLabel } from '@/features/alerts/utils/alertPresentation'
 import { DashboardActivity } from '@/features/dashboard/components/DashboardActivity'
 import { DashboardOccurrences } from '@/features/dashboard/components/DashboardOccurrences'
 import { DashboardRisks } from '@/features/dashboard/components/DashboardRisks'
-import { MetricCard } from '@/features/dashboard/components/MetricCard'
 import { WelcomeBanner } from '@/features/dashboard/components/WelcomeBanner'
 import {
   alertResultsUrl,
@@ -27,6 +26,7 @@ import { demoActors } from '@/shared/mocks/demoActors'
 import { useIdentityStore } from '@/shared/stores/identityStore'
 import './dashboard.css'
 import { EmptyState } from '@/shared/components/EmptyState'
+import { MetricCard } from '@/shared/components/MetricCard'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { Button } from '@/shared/components/ui/button'
 import {
@@ -121,11 +121,11 @@ function DashboardLoading() {
   return (
     <div role="status" aria-label="Carregando dashboard" className="space-y-5">
       <div className="h-28 animate-pulse rounded-xl bg-surface-alt motion-reduce:animate-none" />
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 min-[390px]:grid-cols-2 xl:grid-cols-4">
         {['um', 'dois', 'três', 'quatro'].map((item) => (
           <div
             key={item}
-            className="h-36 animate-pulse rounded-xl bg-surface motion-reduce:animate-none"
+            className="h-28 animate-pulse rounded-xl bg-surface motion-reduce:animate-none sm:h-36"
           />
         ))}
       </div>
@@ -145,7 +145,7 @@ function DashboardIndicators({ summary }) {
   return (
     <section
       aria-label="Indicadores principais"
-      className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+      className="grid gap-3 min-[390px]:grid-cols-2 xl:grid-cols-4"
     >
       <MetricCard
         label="Compras"
@@ -313,11 +313,10 @@ function DashboardPage() {
   }
 
   return (
-    <div className="space-y-6 sm:space-y-7">
+    <div className="space-y-5 sm:space-y-6">
       <PageHeader
         title="Visão geral"
         description="Acompanhe compras, alertas e riscos da operação em um só lugar."
-        eyebrow="AUDITTRACE · PROCUREMENT RISK & COMPLIANCE"
         actions={
           <Button type="button" variant="outline" onClick={refresh}>
             <RefreshCw aria-hidden="true" />
