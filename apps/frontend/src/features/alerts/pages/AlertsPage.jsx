@@ -570,6 +570,14 @@ function AlertsPage() {
     )
   }
 
+  function handleRefreshFromApi() {
+    if (isDemoSource) {
+      updateUrlParam('fonte', '', '')
+      return
+    }
+    loadFromApi()
+  }
+
   const hasActiveFilters =
     severityFilter !== 'all' ||
     policyFilter !== null ||
@@ -590,7 +598,11 @@ function AlertsPage() {
                 Modo demonstração (dados em memória)
               </Badge>
             )}
-            <Button type="button" variant="outline" onClick={loadFromApi}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleRefreshFromApi}
+            >
               <RefreshCw aria-hidden="true" />
               Atualizar da API
             </Button>

@@ -32,7 +32,11 @@ function doesRouteRequireApi({
 
 function isRetryableReadinessError(error) {
   if (!error) return false
-  if (error.code === 'NETWORK_ERROR' || error.code === 'REQUEST_TIMEOUT') {
+  if (
+    error.code === 'NETWORK_ERROR' ||
+    error.code === 'REQUEST_TIMEOUT' ||
+    error.code === 'RESPONSE_READ_ERROR'
+  ) {
     return true
   }
   return typeof error.status === 'number' && error.status >= 500

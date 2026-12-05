@@ -258,9 +258,17 @@ test('CORS middleware allows configured origins and omits disallowed origins', a
   const corsApp = createApp({
     corsOrigins: 'https://audittrace.github.io, http://localhost:5173/',
   })
+  const emptyCorsApp = createApp({
+    corsOrigins: '',
+  })
   const corsServer = corsApp.listen(0, '127.0.0.1')
-  await once(corsServer, 'listening')
+  const emptyCorsServer = emptyCorsApp.listen(0, '127.0.0.1')
+  await Promise.all([
+    once(corsServer, 'listening'),
+    once(emptyCorsServer, 'listening'),
+  ])
   const corsBaseUrl = `http://127.0.0.1:${corsServer.address().port}/api`
+  const emptyCorsBaseUrl = `http://127.0.0.1:${emptyCorsServer.address().port}/api`
 
   try {
     const preflight = await fetch(`${corsBaseUrl}/health`, {
@@ -316,14 +324,20 @@ test('CORS middleware allows configured origins and omits disallowed origins', a
     assert.equal(disallowedGet.status, 200)
     assert.equal(disallowedGet.headers.get('access-control-allow-origin'), null)
 
-    const defaultGet = await fetch(`${apiBaseUrl}/health`, {
+    const emptyCorsGet = await fetch(`${emptyCorsBaseUrl}/health`, {
       headers: { Origin: 'https://audittrace.github.io' },
     })
-    assert.equal(defaultGet.status, 200)
-    assert.equal(defaultGet.headers.get('access-control-allow-origin'), null)
+    assert.equal(emptyCorsGet.status, 200)
+    assert.equal(emptyCorsGet.headers.get('access-control-allow-origin'), null)
+    assert.doesNotMatch(emptyCorsGet.headers.get('vary') ?? '', /\bOrigin\b/i)
   } finally {
-    await new Promise((resolve, reject) => {
-      corsServer.close((error) => (error ? reject(error) : resolve()))
-    })
+    await Promise.all([
+      new Promise((resolve, reject) => {
+        corsServer.close((error) => (error ? reject(error) : resolve()))
+      }),
+      new Promise((resolve, reject) => {
+        emptyCorsServer.close((error) => (error ? reject(error) : resolve()))
+      }),
+    ])
   }
 })

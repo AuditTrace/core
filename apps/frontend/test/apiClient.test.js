@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { after, afterEach, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
+import { validateApiBaseUrl } from '../scripts/validateApiBaseUrl.mjs'
 
 const frontendRoot = fileURLToPath(new URL('..', import.meta.url))
 const previousApiBaseUrl = process.env.VITE_API_BASE_URL
@@ -328,6 +329,78 @@ test('waitForApiReady only accepts /health payloads with status ok', async () =>
   })
   assert.deepEqual(health, { status: 'ok' })
   assert.equal(step, 4)
+})
+
+test('waitForApiReady retries RESPONSE_READ_ERROR during health polling', async () => {
+  let attempts = 0
+  const health = await waitForApiReady({
+    deadlineMs: 500,
+    attemptTimeoutMs: 100,
+    retryDelayMs: 5,
+    checkHealth: async () => {
+      attempts += 1
+      if (attempts === 1) {
+        throw new ApiError({
+          code: 'RESPONSE_READ_ERROR',
+          message: 'Stream truncated',
+          status: 200,
+        })
+      }
+      return { status: 'ok' }
+    },
+  })
+  assert.deepEqual(health, { status: 'ok' })
+  assert.equal(attempts, 2)
+})
+
+test('validateApiBaseUrl accepts strict https /api URLs and rejects invalid forms', () => {
+  assert.equal(
+    validateApiBaseUrl('https://audittrace-api.onrender.com/api'),
+    'https://audittrace-api.onrender.com/api',
+  )
+  assert.equal(
+    validateApiBaseUrl('https://api.example.com:8443/api'),
+    'https://api.example.com:8443/api',
+  )
+
+  const invalidUrls = [
+    undefined,
+    '',
+    '   ',
+    ' https://api.example.com/api',
+    'https://api.example.com/api ',
+    'https://api.example.com/\tapi',
+    'https://api.example.com/api\n',
+    'https:api.example.com/api',
+    'http://api.example.com/api',
+    '/api',
+    'api.example.com/api',
+    'https:///api',
+    'https://user:pass@api.example.com/api',
+    'https://user@api.example.com/api',
+    'https://@api.example.com/api',
+    'https://api.example.com/api?',
+    'https://api.example.com/api?foo=1',
+    'https://api.example.com/api#',
+    'https://api.example.com/api#hash',
+    'https://api.example.com\\api',
+    'https://api.example.com/foo/../api',
+    'https://api.example.com/./api',
+    'https://api.example.com//api',
+    'https://api.example.com/api/',
+    'https://api.example.com/API',
+    'https://api.example.com',
+    'https://api.example.com/',
+    'https://api.example.com/api/v1',
+  ]
+
+  for (const invalidUrl of invalidUrls) {
+    assert.throws(
+      () => validateApiBaseUrl(invalidUrl),
+      { name: 'Error' },
+      `Expected rejection for ${String(invalidUrl)}`,
+    )
+  }
 })
 
 test('doesRouteRequireApi preserves isolated previews and independent demo modes', () => {

@@ -17,13 +17,14 @@ const isIsolatedPurchasesDemo =
   import.meta.env.VITE_PURCHASES_ISOLATED_DEMO === 'true'
 
 function getDemoFallbackPath(pathname) {
-  if (/^\/auditoria\/?$/i.test(pathname)) return '/auditoria'
+  const normalizedPath = pathname.replace(/\/+$/, '') || '/'
+  if (/^\/auditoria$/i.test(normalizedPath)) return '/auditoria'
   if (
-    /^\/dashboard\/?$/i.test(pathname) ||
-    /^\/alertas\/?$/i.test(pathname) ||
-    /^\/politicas-e-padroes\/?$/i.test(pathname)
+    /^\/dashboard$/i.test(normalizedPath) ||
+    /^\/alertas$/i.test(normalizedPath) ||
+    /^\/politicas-e-padroes$/i.test(normalizedPath)
   ) {
-    return `${pathname}?fonte=demo`
+    return `${normalizedPath}?fonte=demo`
   }
   return '/dashboard?fonte=demo'
 }
@@ -52,20 +53,19 @@ function SharedLayout() {
     error: null,
     attempt: 0,
   })
+  const [prevRequiresApi, setPrevRequiresApi] = useState(routeRequiresApi)
+
+  if (prevRequiresApi !== routeRequiresApi) {
+    setPrevRequiresApi(routeRequiresApi)
+    setReadiness((current) => ({
+      status: 'idle',
+      error: null,
+      attempt: current.attempt + 1,
+    }))
+  }
 
   useEffect(() => {
-    if (!isReadinessCheckEnabled) {
-      return
-    }
-
-    if (!routeRequiresApi) {
-      queueMicrotask(() => {
-        setReadiness((current) =>
-          current.status === 'idle' && current.error === null
-            ? current
-            : { status: 'idle', error: null, attempt: current.attempt },
-        )
-      })
+    if (!isReadinessCheckEnabled || !routeRequiresApi) {
       return
     }
 
@@ -106,7 +106,9 @@ function SharedLayout() {
     (routeRequiresApi && readiness.status === 'ready')
   const shouldRenderOutlet = !isReadinessChecking && !isReadinessError
   const dashboard = useDashboardQuery(
-    isDashboard && shouldRenderOutlet && isApiReady ? source : null,
+    isDashboard && shouldRenderOutlet && (source === 'fixture' || isApiReady)
+      ? source
+      : null,
     pathname,
   )
   const [alertsQuery, setAlertsQuery] = useState(null)

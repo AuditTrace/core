@@ -35,44 +35,7 @@ jobs:
       - name: Validate API base URL
         env:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
-        run: |
-          node -e '
-            const raw = process.env.VITE_API_BASE_URL?.trim();
-            if (!raw) {
-              console.error("VITE_API_BASE_URL must be configured as an HTTPS URL with /api base path.");
-              process.exit(1);
-            }
-            if (!/^https:\/\//i.test(raw)) {
-              console.error(`VITE_API_BASE_URL must start with https:// (received: ${raw})`);
-              process.exit(1);
-            }
-            if (raw.includes("?") || raw.includes("#")) {
-              console.error(`VITE_API_BASE_URL must not contain query strings or fragments (received: ${raw})`);
-              process.exit(1);
-            }
-            const authority = raw.slice("https://".length).split("/")[0];
-            if (authority.includes("@")) {
-              console.error(`VITE_API_BASE_URL must not contain credentials (received: ${raw})`);
-              process.exit(1);
-            }
-            let parsed;
-            try {
-              parsed = new URL(raw);
-            } catch {
-              console.error(`Invalid VITE_API_BASE_URL: ${raw}`);
-              process.exit(1);
-            }
-            if (
-              parsed.protocol !== "https:" ||
-              !parsed.hostname ||
-              parsed.username ||
-              parsed.password ||
-              parsed.pathname !== "/api"
-            ) {
-              console.error(`VITE_API_BASE_URL must be an absolute https:// URL with exact /api path (received: ${raw})`);
-              process.exit(1);
-            }
-          '
+        run: node apps/frontend/scripts/validateApiBaseUrl.mjs
 
       - name: Build frontend
         env:
