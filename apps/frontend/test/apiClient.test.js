@@ -10,6 +10,7 @@ const originalLocation = globalThis.location
 let vite
 let apiClient
 let ApiError
+let doesRouteRequireApi
 let waitForApiReady
 
 before(async () => {
@@ -24,7 +25,7 @@ before(async () => {
   ;({ apiClient, ApiError } = await vite.ssrLoadModule(
     '/src/shared/api/apiClient.js',
   ))
-  ;({ waitForApiReady } = await vite.ssrLoadModule(
+  ;({ doesRouteRequireApi, waitForApiReady } = await vite.ssrLoadModule(
     '/src/shared/api/apiReadiness.js',
   ))
   globalThis.location = { origin: 'http://localhost:5173' }
@@ -306,4 +307,79 @@ test('waitForApiReady does not retry 4xx errors', async () => {
     { code: 'NOT_FOUND', status: 404 },
   )
   assert.equal(attempts, 1)
+})
+
+test('waitForApiReady only accepts /health payloads with status ok', async () => {
+  let step = 0
+  globalThis.fetch = async () => {
+    step += 1
+    if (step === 1) return new Response(null, { status: 204 })
+    if (step === 2) return new Response(null, { status: 200 })
+    if (step === 3) {
+      return Response.json({ data: { status: 'starting' } })
+    }
+    return Response.json({ data: { status: 'ok' } })
+  }
+
+  const health = await waitForApiReady({
+    deadlineMs: 500,
+    attemptTimeoutMs: 100,
+    retryDelayMs: 5,
+  })
+  assert.deepEqual(health, { status: 'ok' })
+  assert.equal(step, 4)
+})
+
+test('doesRouteRequireApi preserves isolated previews and independent demo modes', () => {
+  assert.equal(
+    doesRouteRequireApi({
+      pathname: '/compras',
+      search: '',
+      isIsolatedPurchasesDemo: true,
+    }),
+    false,
+  )
+  assert.equal(
+    doesRouteRequireApi({
+      pathname: '/compras',
+      search: '',
+      isIsolatedPurchasesDemo: false,
+    }),
+    true,
+  )
+  assert.equal(
+    doesRouteRequireApi({ pathname: '/auditoria', search: '' }),
+    false,
+  )
+  assert.equal(
+    doesRouteRequireApi({ pathname: '/auditoria', search: '?fonte=api' }),
+    true,
+  )
+  assert.equal(
+    doesRouteRequireApi({ pathname: '/alertas', search: '?fonte=demo' }),
+    false,
+  )
+  assert.equal(
+    doesRouteRequireApi({
+      pathname: '/politicas-e-padroes',
+      search: '?fonte=demo',
+    }),
+    false,
+  )
+  assert.equal(
+    doesRouteRequireApi({ pathname: '/politicas-e-padroes', search: '' }),
+    true,
+  )
+  assert.equal(
+    doesRouteRequireApi({ pathname: '/dashboard', search: '?fonte=demo' }),
+    false,
+  )
+  assert.equal(
+    doesRouteRequireApi({ pathname: '/fornecedores', search: '' }),
+    true,
+  )
+  assert.equal(
+    doesRouteRequireApi({ pathname: '/inexistente', search: '' }),
+    false,
+  )
 })
