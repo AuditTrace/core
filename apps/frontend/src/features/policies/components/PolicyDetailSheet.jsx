@@ -1,7 +1,9 @@
 import { useRef } from 'react'
+import { Link } from 'react-router'
 import { RiskBadge } from '@/shared/components'
 import {
   Badge,
+  Button,
   Sheet,
   SheetContent,
   SheetDescription,
@@ -11,6 +13,16 @@ import {
 import { policyModules } from '../data/policyCatalog'
 
 const severityLabels = { high: 'Alta', critical: 'Crítica', medium: 'Moderada' }
+const supplierLinks = {
+  R03: {
+    tab: 'assessments',
+    label: 'Ver avaliações de segurança',
+  },
+  R04: {
+    tab: 'dependencies',
+    label: 'Ver dependências e riscos',
+  },
+}
 
 function PolicySeverity({ severity }) {
   return severity ? (
@@ -25,6 +37,7 @@ function PolicySeverity({ severity }) {
 
 function PolicyDetailSheet({ policy, onClose, returnFocus }) {
   const titleRef = useRef(null)
+  const supplierLink = supplierLinks[policy?.code?.toUpperCase()]
   const sections = [
     ['Objetivo do controle', policy?.objective],
     ['Condições de identificação', policy?.condition],
@@ -86,6 +99,15 @@ function PolicyDetailSheet({ policy, onClose, returnFocus }) {
                 </div>
               ))}
           </dl>
+          {supplierLink && (
+            <div>
+              <Button asChild variant="outline">
+                <Link to={`/fornecedores?aba=${supplierLink.tab}`}>
+                  {supplierLink.label}
+                </Link>
+              </Button>
+            </div>
+          )}
         </SheetContent>
       )}
     </Sheet>

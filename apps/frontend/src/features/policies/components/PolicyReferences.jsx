@@ -39,6 +39,19 @@ const references = [
   },
 ]
 
+const isoControls = [
+  ['A.5.3', 'Segregação de funções', 'R02'],
+  ['A.5.15', 'Controle de acesso', 'Avaliação de segurança'],
+  ['A.5.19', 'Segurança da informação nas relações com fornecedores', 'R03'],
+  ['A.5.21', 'Segurança da informação na cadeia de fornecimento de TIC', 'R04'],
+  [
+    'A.5.24',
+    'Planejamento e preparação para incidentes',
+    'Avaliação de segurança',
+  ],
+  ['A.8.8', 'Gestão de vulnerabilidades técnicas', 'Avaliação de segurança'],
+]
+
 function PolicyReferences() {
   return (
     <section
@@ -54,8 +67,7 @@ function PolicyReferences() {
           conformidade e certificação ficam fora do escopo do projeto.
         </p>
         <p className="mt-1 text-sm text-muted-foreground">
-          R03 e R04 descrevem a implementação de Fornecedores, ainda em
-          integração.
+          R03 e R04 apresentam achados consultivos no módulo de Fornecedores.
         </p>
       </header>
       <ul className="divide-y">
@@ -76,6 +88,24 @@ function PolicyReferences() {
           </li>
         ))}
       </ul>
+      <div className="space-y-3 border-t p-4 sm:p-5">
+        <h3 className="font-heading text-sm font-semibold">
+          Controles da ISO/IEC 27001:2022
+        </h3>
+        <dl className="grid gap-3 sm:grid-cols-2">
+          {isoControls.map(([code, title, context]) => (
+            <div key={code} className="min-w-0 rounded-lg border p-3">
+              <dt className="text-sm font-medium">
+                <span className="mr-2 font-semibold text-primary-deep">
+                  {code}
+                </span>
+                {title}
+              </dt>
+              <dd className="mt-1 text-sm text-muted-foreground">{context}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
     </section>
   )
 }

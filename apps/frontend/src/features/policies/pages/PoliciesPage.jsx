@@ -244,7 +244,7 @@ function PoliciesPage() {
     requestedTab === 'referencias' || requestedTab === 'references'
       ? 'referencias'
       : 'regras'
-  const source = params.get('fonte') === 'api' ? 'api' : 'demo'
+  const source = params.get('fonte') === 'demo' ? 'demo' : 'api'
   const search = params.get('busca') ?? ''
   const requestedModule = params.get('modulo')
   const module = Object.hasOwn(policyModules, requestedModule)
@@ -270,7 +270,7 @@ function PoliciesPage() {
             ref={sourceButtonRef}
             variant="outline"
             onClick={() =>
-              updateParams({ fonte: source === 'demo' ? 'api' : '', aba: '' })
+              updateParams({ fonte: source === 'api' ? 'demo' : '', aba: '' })
             }
           >
             {source === 'demo' ? 'Consultar API' : 'Abrir demonstração'}

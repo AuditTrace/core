@@ -126,7 +126,7 @@ Fornecer alternativa textual acessível com lista de fornecedores, relações e 
 - A rota `/politicas-e-padroes` oferece as abas **Regras de controle** e **Referências e padrões**.
 - O catálogo somente leitura permite buscar por código, nome ou descrição e filtrar por módulo. Aba, busca, módulo e fonte podem ser compartilhados pela URL.
 - O painel lateral apresenta objetivo, condições, comportamento, evidências esperadas e referências. A ação que abriu o painel recebe o foco no fechamento.
-- A demonstração é a fonte inicial. **Consultar API** usa o cliente compartilhado e mostra erro recuperável se o endpoint estiver indisponível.
+- A API é a fonte inicial e usa o cliente compartilhado. Se o endpoint estiver indisponível, o catálogo mostra um erro com opção de nova tentativa. **Abrir demonstração** ou `?fonte=demo` seleciona explicitamente o catálogo local.
 - A [nota de implementação](./policies-interface.md) registra a origem do catálogo, o formato consumido e as pendências de integração.
 
 ## Páginas, drawers e modais
