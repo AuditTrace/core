@@ -3,6 +3,15 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 
 const CONTROL_OR_WHITESPACE_RE = /[\s\u0000-\u001f\u007f]/
+const INVALID_API_BASE_URL = 'INVALID_API_BASE_URL'
+const GENERIC_MESSAGE =
+  'VITE_API_BASE_URL must be an absolute https:// URL with exact /api path.'
+
+// Messages never include the received value: it may carry credentials or
+// tokens that would otherwise end up in CI logs.
+function rejection(message) {
+  return Object.assign(new Error(message), { code: INVALID_API_BASE_URL })
+}
 
 /**
  * Validates that VITE_API_BASE_URL is an explicit absolute https:// URL
@@ -11,53 +20,47 @@ const CONTROL_OR_WHITESPACE_RE = /[\s\u0000-\u001f\u007f]/
  */
 function validateApiBaseUrl(rawValue) {
   if (typeof rawValue !== 'string' || rawValue.length === 0) {
-    throw new Error(
-      'VITE_API_BASE_URL must be configured as an absolute https:// URL with /api base path.',
-    )
+    throw rejection('VITE_API_BASE_URL must be configured.')
   }
 
   if (CONTROL_OR_WHITESPACE_RE.test(rawValue)) {
-    throw new Error(
+    throw rejection(
       'VITE_API_BASE_URL must not contain whitespace or control characters.',
     )
   }
 
   if (!/^https:\/\//i.test(rawValue)) {
-    throw new Error(
-      `VITE_API_BASE_URL must start with https:// (received: ${rawValue})`,
-    )
+    throw rejection('VITE_API_BASE_URL must start with https://.')
   }
 
-  if (
-    rawValue.includes('\\') ||
-    rawValue.includes('?') ||
-    rawValue.includes('#')
-  ) {
-    throw new Error(
-      `VITE_API_BASE_URL must not contain backslashes, query strings, or fragments (received: ${rawValue})`,
-    )
+  if (rawValue.includes('\\')) {
+    throw rejection('VITE_API_BASE_URL must not contain backslashes.')
+  }
+
+  if (rawValue.includes('?')) {
+    throw rejection('VITE_API_BASE_URL must not contain a query string.')
+  }
+
+  if (rawValue.includes('#')) {
+    throw rejection('VITE_API_BASE_URL must not contain a fragment.')
   }
 
   const afterScheme = rawValue.slice('https://'.length)
   const pathStart = afterScheme.indexOf('/')
   if (pathStart <= 0) {
-    throw new Error(
-      `VITE_API_BASE_URL must include a host and exact /api path (received: ${rawValue})`,
-    )
+    throw rejection('VITE_API_BASE_URL must include a host and the /api path.')
   }
 
   const rawAuthority = afterScheme.slice(0, pathStart)
   const rawPath = afterScheme.slice(pathStart)
 
   if (rawAuthority.includes('@')) {
-    throw new Error(
-      `VITE_API_BASE_URL must not contain credentials (received: ${rawValue})`,
-    )
+    throw rejection('VITE_API_BASE_URL must not contain credentials.')
   }
 
   if (rawPath !== '/api') {
-    throw new Error(
-      `VITE_API_BASE_URL must use the exact /api path before normalization (received: ${rawValue})`,
+    throw rejection(
+      'VITE_API_BASE_URL must use the exact /api path before normalization.',
     )
   }
 
@@ -65,7 +68,7 @@ function validateApiBaseUrl(rawValue) {
   try {
     parsed = new URL(rawValue)
   } catch {
-    throw new Error(`Invalid VITE_API_BASE_URL: ${rawValue}`)
+    throw rejection('VITE_API_BASE_URL is not a valid URL.')
   }
 
   if (
@@ -77,9 +80,7 @@ function validateApiBaseUrl(rawValue) {
     parsed.search ||
     parsed.hash
   ) {
-    throw new Error(
-      `VITE_API_BASE_URL must be an absolute https:// URL with exact /api path (received: ${rawValue})`,
-    )
+    throw rejection(GENERIC_MESSAGE)
   }
 
   return rawValue
@@ -90,7 +91,10 @@ if (entryPath && import.meta.url === pathToFileURL(resolve(entryPath)).href) {
   try {
     validateApiBaseUrl(process.env.VITE_API_BASE_URL)
   } catch (error) {
-    console.error(error.message)
+    // Only print our own value-free messages; never propagate other errors.
+    console.error(
+      error?.code === INVALID_API_BASE_URL ? error.message : GENERIC_MESSAGE,
+    )
     process.exit(1)
   }
 }
