@@ -295,6 +295,11 @@ test('CORS middleware allows configured origins and omits disallowed origins', a
       'http://localhost:5173',
     )
 
+    const noOriginGet = await fetch(`${corsBaseUrl}/health`)
+    assert.equal(noOriginGet.status, 200)
+    assert.equal(noOriginGet.headers.get('access-control-allow-origin'), null)
+    assert.match(noOriginGet.headers.get('vary') ?? '', /\bOrigin\b/i)
+
     const disallowedPreflight = await fetch(`${corsBaseUrl}/health`, {
       method: 'OPTIONS',
       headers: { Origin: 'https://untrusted.example' },

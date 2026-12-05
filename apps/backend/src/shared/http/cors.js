@@ -25,13 +25,13 @@ function createCorsMiddleware(allowedOrigins) {
       return
     }
 
+    response.vary('Origin')
+
     const requestOrigin = normalizeOrigin(request.get('origin'))
     if (!requestOrigin) {
       next()
       return
     }
-
-    response.vary('Origin')
 
     if (origins.has(requestOrigin)) {
       response.setHeader('Access-Control-Allow-Origin', requestOrigin)
