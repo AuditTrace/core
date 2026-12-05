@@ -2,7 +2,7 @@ import { cva } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
 
 const badgeVariants = cva(
-  'inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-full border border-transparent px-2.5 py-0.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+  'inline-flex min-h-6 w-fit shrink-0 items-center justify-center gap-1 rounded-full border border-transparent px-2.5 py-0.5 text-xs leading-4 font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&>svg]:size-3.5 [&>svg]:shrink-0',
   {
     variants: {
       variant: {
@@ -14,6 +14,7 @@ const badgeVariants = cva(
         high: 'bg-risk-high-bg text-risk-high',
         critical: 'bg-risk-critical-bg text-risk-critical',
         informative: 'bg-informative-bg text-informative',
+        neutral: 'bg-surface-alt text-text-secondary',
       },
     },
     defaultVariants: { variant: 'default' },

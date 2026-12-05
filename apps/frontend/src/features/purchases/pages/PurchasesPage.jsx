@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { Button } from '@/shared/components/ui/button'
-import { PageHeader } from '@/shared/components/PageHeader'
+import { MetricCard, PageHeader, StatusBadge } from '@/shared/components'
 import { Input } from '@/shared/components/ui/input'
 import { apiClient } from '@/shared/api/apiClient'
 import {
@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  CircleX,
   Clock3,
   Eye,
   Info,
@@ -97,6 +98,20 @@ const demoRoleLabels = {
   requester: 'Solicitante · cria e edita as próprias compras',
   approver: 'Aprovador · decide compras de terceiros',
   requester_approver: 'Solicitante e aprovador · sujeito à R02',
+}
+
+const purchaseStatusTones = {
+  approved: 'success',
+  pending_approval: 'warning',
+  rejected: 'neutral',
+  reapproval: 'danger',
+}
+
+const purchaseStatusIcons = {
+  approved: CheckCircle2,
+  pending_approval: Clock3,
+  rejected: CircleX,
+  reapproval: RefreshCw,
 }
 
 function PurchasesPage() {
@@ -654,66 +669,67 @@ function PurchasesPage() {
   }
 
   return (
-    <section className="purchase-page">
+    <section className="purchase-page space-y-5 sm:space-y-6">
       <PageHeader
-        eyebrow="Gestão de compras"
         title="Compras"
         description="Acompanhe solicitações, aprovações e alterações com rastreabilidade."
         actions={
           activeActor?.canRequest && (
             <Button
               type="button"
-              className="purchase-primary"
               onClick={() => {
                 clearFeedback()
                 setCreating(true)
               }}
             >
-              <Plus size={18} /> Nova compra
+              <Plus aria-hidden="true" /> Nova compra
             </Button>
           )
         }
       />
 
-      <section className="purchase-metrics" aria-label="Indicadores de compras">
+      <section
+        aria-label="Indicadores de compras"
+        className="grid gap-3 min-[390px]:grid-cols-2 xl:grid-cols-4"
+      >
         {[
           [
             'Total de compras',
             purchases.length,
             'Pedidos registrados',
             ShoppingCart,
-            '',
+            'brand',
           ],
-          ['Pendentes', pendingCount, 'Aguardando aprovação', Clock3, 'amber'],
+          [
+            'Pendentes',
+            pendingCount,
+            'Aguardando aprovação',
+            Clock3,
+            'warning',
+          ],
           [
             'Aprovadas',
             approvedCount,
             'Aprovação válida',
             CheckCircle2,
-            'green',
+            'success',
           ],
           [
             'Nova aprovação',
             historyLoading || historyError ? '—' : reapprovalIds.size,
             'Após alteração de valor',
             RefreshCw,
-            'red',
+            'danger',
           ],
-        ].map(([label, value, subtitle, Icon, tone]) => (
-          <article className="purchase-metric" key={label}>
-            <div>
-              <div className="caption">{label}</div>
-              <strong>
-                {typeof value === 'number'
-                  ? String(value).padStart(2, '0')
-                  : value}
-              </strong>
-              <small>{subtitle}</small>
-            </div>
-            <div className={'purchase-metric-icon ' + tone}>
-              <Icon size={20} aria-hidden="true" />
-            </div>
-          </article>
+        ].map(([label, value, hint, icon, tone]) => (
+          <MetricCard
+            key={label}
+            label={label}
+            value={value}
+            hint={hint}
+            icon={icon}
+            tone={tone}
+          />
         ))}
       </section>
 
@@ -855,9 +871,7 @@ function PurchasesPage() {
                 const state =
                   needsReapproval && purchase.status === 'pending_approval'
                     ? 'reapproval'
-                    : purchase.status === 'pending_approval'
-                      ? 'pending'
-                      : purchase.status
+                    : purchase.status
                 const policyCodes =
                   purchase.id === selectedId && trace?.alerts
                     ? [
@@ -902,18 +916,15 @@ function PurchasesPage() {
                       {formatBrl(purchase.amountCents)}
                     </td>
                     <td>
-                      <span className={'purchase-status ' + state}>
-                        {state === 'approved' ? (
-                          <CheckCircle2 aria-hidden="true" />
-                        ) : state === 'reapproval' ? (
-                          <RefreshCw aria-hidden="true" />
-                        ) : (
-                          <Clock3 aria-hidden="true" />
-                        )}
-                        {state === 'reapproval'
-                          ? 'Nova aprovação'
-                          : statusLabel(purchase.status)}
-                      </span>
+                      <StatusBadge
+                        tone={purchaseStatusTones[state]}
+                        icon={purchaseStatusIcons[state]}
+                        label={
+                          state === 'reapproval'
+                            ? 'Nova aprovação'
+                            : statusLabel(purchase.status)
+                        }
+                      />
                     </td>
                     <td>
                       <span
@@ -1226,20 +1237,12 @@ function PurchasesPage() {
           }
         >
           <div className="flex flex-wrap gap-2">
-            <span
-              className={
-                'purchase-status ' +
-                (selected.status === 'pending_approval'
-                  ? 'pending'
-                  : selected.status)
-              }
-            >
-              {statusLabel(selected.status)}
-            </span>
+            <StatusBadge
+              tone={purchaseStatusTones[selected.status]}
+              label={statusLabel(selected.status)}
+            />
             {reapprovalIds.has(selected.id) && (
-              <span className="purchase-status reapproval">
-                R01 · Nova aprovação
-              </span>
+              <StatusBadge tone="danger" label="R01 · Nova aprovação" />
             )}
           </div>
           <div className="purchase-detail-grid">

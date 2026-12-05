@@ -1,3 +1,8 @@
+import { RiskBadge, StatusBadge } from '@/shared/components'
+
+const treeIndent = 'pl-[clamp(0rem,calc(100%_-_10rem),1rem)]'
+const treeBadge = 'min-w-0 max-w-full shrink whitespace-normal wrap-anywhere'
+
 function DependencyTree({
   supplier,
   suppliersById,
@@ -8,7 +13,9 @@ function DependencyTree({
   const cycleIndex = path.indexOf(supplier.id)
   if (cycleIndex >= 0) {
     return (
-      <li className="ml-4 list-none border-l-2 border-amber-400 pl-4 text-sm text-amber-800">
+      <li
+        className={`list-none border-l-2 border-amber-400 ${treeIndent} text-sm wrap-anywhere text-amber-800`}
+      >
         Ciclo detectado:{' '}
         {path.slice(cycleIndex).concat(supplier.id).join(' → ')}
       </li>
@@ -20,28 +27,33 @@ function DependencyTree({
   const cyclic = cycles.some((cycle) => cycle.includes(supplier.id))
 
   return (
-    <li className="mt-3 list-none border-l-2 border-border pl-4">
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2">
+    <li className={`mt-3 list-none border-l-2 border-border ${treeIndent}`}>
+      <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2 wrap-anywhere">
         <span className="font-medium">{supplier.name}</span>
         <span className="text-xs text-muted-foreground">{supplier.id}</span>
         {risk && (
-          <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-medium text-rose-800">
-            Risco{' '}
-            {risk.riskLevel === 'high'
-              ? 'alto'
-              : risk.riskLevel === 'medium'
-                ? 'médio'
-                : 'não avaliado'}
-          </span>
+          <RiskBadge
+            className={treeBadge}
+            tone={risk.riskLevel}
+            label={
+              risk.riskLevel === 'high'
+                ? 'Risco alto'
+                : risk.riskLevel === 'medium'
+                  ? 'Risco médio'
+                  : 'Risco não avaliado'
+            }
+          />
         )}
         {cyclic && (
-          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
-            participa de ciclo
-          </span>
+          <StatusBadge
+            className={treeBadge}
+            tone="warning"
+            label="participa de ciclo"
+          />
         )}
       </div>
       {supplier.dependencies.length > 0 && (
-        <ul className="ml-2">
+        <ul className="ml-[clamp(0rem,calc(100%_-_10rem),0.5rem)]">
           {supplier.dependencies.map((relatedId) => {
             const relatedSupplier = suppliersById.get(relatedId)
             if (!relatedSupplier) return null

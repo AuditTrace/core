@@ -119,7 +119,7 @@ function AppSidebar({ collapsed = false, mobile = false, onNavigate }) {
               key={group.label}
               className={
                 collapsed
-                  ? 'last:border-t last:border-white/20 last:pt-4'
+                  ? 'not-first:border-t not-first:border-white/20 not-first:pt-4'
                   : undefined
               }
             >

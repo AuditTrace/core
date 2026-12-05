@@ -1,14 +1,22 @@
 import { useEffect, useState } from 'react'
-import {
-  BookOpenCheck,
-  ExternalLink,
-  FileCheck2,
-  LoaderCircle,
-} from 'lucide-react'
+import { ExternalLink, FileCheck2, LoaderCircle } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { apiClient } from '@/shared/api/apiClient'
+import { PageHeader, StatusBadge } from '@/shared/components'
+import { Badge } from '@/shared/components/ui/badge'
 import { Button } from '@/shared/components/ui/button'
 import { Card, CardContent } from '@/shared/components/ui/card'
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@/shared/components/ui/tabs'
+
+const tabs = [
+  { value: 'rules', label: 'Políticas internas' },
+  { value: 'references', label: 'Referências GRC' },
+]
 
 const controls = [
   {
@@ -84,50 +92,43 @@ function PoliciesPage() {
     return () => controller.abort()
   }, [])
 
-  return (
-    <div className="space-y-7">
-      <header>
-        <div className="mb-2 flex items-center gap-2 text-sm text-muted-foreground">
-          <BookOpenCheck aria-hidden="true" className="size-4" />
-          Governança, riscos e conformidade
-        </div>
-        <h1 className="text-3xl font-semibold tracking-tight">
-          Políticas e padrões
-        </h1>
-        <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-          Catálogo consultivo de políticas internas e controles de referência da
-          ISO/IEC 27001:2022.
-        </p>
-      </header>
+  function changeTab(tab) {
+    const next = new URLSearchParams(searchParams)
+    next.set('aba', tab)
+    setSearchParams(next)
+  }
 
-      <div className="flex gap-1 border-b" role="tablist">
-        <button
-          aria-selected={activeTab === 'rules'}
-          className={`border-b-2 px-3 py-3 text-sm font-medium ${
-            activeTab === 'rules'
-              ? 'border-primary text-foreground'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
-          }`}
-          onClick={() => setSearchParams({ aba: 'rules' })}
-          role="tab"
-          type="button"
-        >
-          Políticas internas
-        </button>
-        <button
-          aria-selected={activeTab === 'references'}
-          className={`border-b-2 px-3 py-3 text-sm font-medium ${
-            activeTab === 'references'
-              ? 'border-primary text-foreground'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
-          }`}
-          onClick={() => setSearchParams({ aba: 'references' })}
-          role="tab"
-          type="button"
-        >
-          Referências GRC
-        </button>
-      </div>
+  return (
+    <Tabs
+      value={activeTab}
+      onValueChange={changeTab}
+      className="block space-y-5 sm:space-y-6"
+    >
+      <PageHeader
+        title="Políticas e padrões"
+        description="Catálogo consultivo de políticas internas e controles de referência da ISO/IEC 27001:2022."
+      />
+
+      <TabsList
+        aria-label="Seções de políticas e padrões"
+        className="flex h-auto w-full items-stretch justify-start gap-1 rounded-none border-b bg-transparent p-0"
+      >
+        {tabs.map(({ value, label }) => (
+          <TabsTrigger
+            key={value}
+            value={value}
+            className="h-auto min-w-0 rounded-none border-b-2 border-transparent px-3 py-3 text-center transition-none focus-visible:ring-inset data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+          >
+            {label}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+
+      {tabs
+        .filter(({ value }) => value !== activeTab)
+        .map(({ value }) => (
+          <TabsContent key={value} value={value} hidden />
+        ))}
 
       {errorMessage && (
         <div
@@ -139,18 +140,21 @@ function PoliciesPage() {
         </div>
       )}
       {isLoading ? (
-        <div
-          aria-label="Carregando políticas"
-          className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground"
-          role="status"
-        >
-          <LoaderCircle aria-hidden="true" className="size-5 animate-spin" />
-          Carregando catálogo…
-        </div>
+        <TabsContent value={activeTab} tabIndex={-1}>
+          <div
+            aria-label="Carregando políticas"
+            className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground"
+            role="status"
+          >
+            <LoaderCircle aria-hidden="true" className="size-5 animate-spin" />
+            Carregando catálogo…
+          </div>
+        </TabsContent>
       ) : (
         <>
           {activeTab === 'rules' && (
-            <section
+            <TabsContent
+              value="rules"
               aria-label="Políticas internas"
               className="grid gap-4 md:grid-cols-2"
             >
@@ -159,14 +163,13 @@ function PoliciesPage() {
                   <CardContent className="space-y-4 py-5">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <span className="inline-flex rounded-md bg-muted px-2 py-1 text-xs font-semibold">
-                          {policy.code}
-                        </span>
+                        <Badge variant="secondary">{policy.code}</Badge>
                         <h2 className="mt-3 font-semibold">{policy.name}</h2>
                       </div>
-                      <span className="shrink-0 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-800">
-                        {policy.active ? 'Ativa' : 'Inativa'}
-                      </span>
+                      <StatusBadge
+                        tone={policy.active ? 'success' : 'neutral'}
+                        label={policy.active ? 'Ativa' : 'Inativa'}
+                      />
                     </div>
                     <p className="text-sm leading-relaxed text-muted-foreground">
                       {policy.description}
@@ -187,10 +190,10 @@ function PoliciesPage() {
                   </CardContent>
                 </Card>
               ))}
-            </section>
+            </TabsContent>
           )}
           {activeTab === 'references' && (
-            <section className="space-y-4">
+            <TabsContent value="references" className="space-y-4">
               <div className="rounded-xl border bg-muted/30 p-4 text-sm leading-relaxed text-muted-foreground">
                 Referências selecionadas para apoiar os critérios didáticos do
                 projeto. O mapeamento não constitui avaliação de conformidade
@@ -231,11 +234,11 @@ function PoliciesPage() {
                 Catálogo somente leitura; as políticas não executam código nem
                 substituem controles formais de segurança.
               </p>
-            </section>
+            </TabsContent>
           )}
         </>
       )}
-    </div>
+    </Tabs>
   )
 }
 

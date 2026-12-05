@@ -12,6 +12,7 @@ import { apiClient } from '@/shared/api/apiClient'
 import {
   EmptyState,
   LoadingState,
+  MetricCard,
   PageHeader,
   RiskBadge,
   StatusBadge,
@@ -21,8 +22,6 @@ import {
   Button,
   Card,
   CardContent,
-  CardHeader,
-  CardTitle,
   Input,
   Select,
   SelectContent,
@@ -51,6 +50,7 @@ import {
   getSeverityLabel,
   getSeverityTone,
   getStatusLabel,
+  getStatusTone,
   isValidAlertListPayload,
   isValidAlertPayload,
 } from '../utils/alertPresentation'
@@ -573,38 +573,31 @@ function AlertsPage() {
     sortOrder !== 'fifo'
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 sm:space-y-6">
       <PageHeader
-        eyebrow="Governança e Riscos"
         title="Central de Alertas e Revisão"
         description="Acompanhe a fila FIFO de ocorrências geradas pelas políticas R01–R04, filtre visualmente por severidade e registre revisões justificadas."
         actions={
-          <div className="flex flex-wrap items-center gap-2">
+          <>
             {isDemoMode && (
               <Badge variant="outline">
                 Modo demonstração (dados em memória)
               </Badge>
             )}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={loadFromApi}
-            >
-              <RefreshCw aria-hidden="true" className="mr-1.5 size-4" />
+            <Button type="button" variant="outline" onClick={loadFromApi}>
+              <RefreshCw aria-hidden="true" />
               Atualizar da API
             </Button>
             {!isDemoMode && (
               <Button
                 type="button"
                 variant="secondary"
-                size="sm"
                 onClick={activateDemoMode}
               >
                 Modo demonstração
               </Button>
             )}
-          </div>
+          </>
         }
       />
 
@@ -628,83 +621,41 @@ function AlertsPage() {
 
       <section
         aria-label="Resumo dos alertas"
-        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        className="grid gap-3 min-[390px]:grid-cols-2 xl:grid-cols-4"
       >
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-text-secondary">
-              Na fila FIFO
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex items-baseline justify-between">
-            <span className="font-heading text-2xl font-bold text-text-primary">
-              {summary.pending}
-            </span>
-            <ShieldAlert
-              aria-hidden="true"
-              className="size-4 text-text-secondary"
-            />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-text-secondary">
-              Críticos pendentes
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex items-baseline justify-between">
-            <span className="font-heading text-2xl font-bold text-text-primary">
-              {summary.criticalPending}
-            </span>
-            <AlertTriangle
-              aria-hidden="true"
-              className="size-4 text-destructive"
-            />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-text-secondary">
-              Revisados
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex items-baseline justify-between">
-            <span className="font-heading text-2xl font-bold text-text-primary">
-              {summary.reviewed}
-            </span>
-            <CheckCircle2 aria-hidden="true" className="size-4 text-primary" />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-text-secondary">
-              Total de alertas
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex items-baseline justify-between">
-            <span className="font-heading text-2xl font-bold text-text-primary">
-              {summary.total}
-            </span>
-            <ListFilter
-              aria-hidden="true"
-              className="size-4 text-text-secondary"
-            />
-          </CardContent>
-        </Card>
+        <MetricCard
+          label="Na fila FIFO"
+          value={summary.pending}
+          icon={ShieldAlert}
+        />
+        <MetricCard
+          label="Críticos pendentes"
+          value={summary.criticalPending}
+          icon={AlertTriangle}
+          tone="danger"
+        />
+        <MetricCard
+          label="Revisados"
+          value={summary.reviewed}
+          icon={CheckCircle2}
+          tone="success"
+        />
+        <MetricCard
+          label="Total de alertas"
+          value={summary.total}
+          icon={ListFilter}
+        />
       </section>
 
       <Card>
-        <CardContent className="space-y-5 pt-6">
+        <CardContent className="space-y-5 px-4 pt-0 sm:px-6">
           <Tabs
             value={activeTab}
             onValueChange={(value) => updateUrlParam('aba', value, 'fila')}
             className="space-y-5"
           >
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-              <TabsList>
+            <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+              <TabsList className="h-auto max-w-full flex-wrap justify-start">
                 <TabsTrigger value="fila">
                   Fila de revisão ({summary.pending})
                 </TabsTrigger>
@@ -722,17 +673,17 @@ function AlertsPage() {
               </p>
             </div>
 
-            <div className="grid gap-3 md:grid-cols-3 lg:grid-cols-6">
+            <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 [&_[data-slot=select-trigger]]:text-left">
               <Input
                 aria-label="Buscar alertas"
-                placeholder="Buscar por ID, título ou assunto..."
+                placeholder="ID, título ou assunto..."
                 value={searchFilter}
                 onChange={(event) =>
                   updateUrlParam('busca', event.target.value, '', {
                     replace: true,
                   })
                 }
-                className="md:col-span-3 lg:col-span-2"
+                className="sm:col-span-2 xl:col-span-1"
               />
 
               <Select
@@ -985,7 +936,10 @@ function AlertsPage() {
                               label={getSeverityLabel(alert.severity)}
                               tone={getSeverityTone(alert.severity)}
                             />
-                            <StatusBadge label={getStatusLabel(alert.status)} />
+                            <StatusBadge
+                              label={getStatusLabel(alert.status)}
+                              tone={getStatusTone(alert.status)}
+                            />
                           </div>
 
                           <h2 className="font-heading text-base font-semibold text-text-primary">

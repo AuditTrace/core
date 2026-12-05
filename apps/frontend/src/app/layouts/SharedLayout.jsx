@@ -86,7 +86,7 @@ function SharedLayout() {
             tabIndex={-1}
             className="mx-auto w-full max-w-[1600px] min-w-0 flex-1 scroll-mt-(--app-header-height) px-4 py-4 sm:px-6 lg:px-8 lg:py-5"
           >
-            <Breadcrumbs className="mb-5" />
+            <Breadcrumbs className="mb-2" />
             <Outlet
               context={{ dashboard, reportAlertsQuery: setAlertsQuery }}
             />
