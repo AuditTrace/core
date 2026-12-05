@@ -10,6 +10,10 @@ Apoio à decisão para riscos e conformidade em compras corporativas B2B: polít
 
 Projeto Integrador da formação **Ada DiverseDEV**, desenvolvido em parceria com o **Mercado Eletrônico**.
 
+### [Acessar a demonstração online](https://audittrace.github.io/core/)
+
+<sub>Ambiente compartilhado com dados fictícios e sem autenticação real. A primeira abertura pode levar até 75 segundos, enquanto a API desperta ([saiba mais](#demonstração-online)).</sub>
+
 ![React](https://img.shields.io/badge/React-19-140C87?style=flat-square&logo=react&logoColor=43BCCF)
 ![Vite](https://img.shields.io/badge/Vite-8-140C87?style=flat-square&logo=vite&logoColor=B8E34B)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-140C87?style=flat-square&logo=tailwindcss&logoColor=43BCCF)
@@ -37,10 +41,10 @@ Projeto Integrador da formação **Ada DiverseDEV**, desenvolvido em parceria co
 
 ## Início rápido
 
-Requer Git, Node.js **24.19.0** e npm **11 ou superior**. Enquanto a integração final não for promovida para a `main`, use a branch **`develop`**.
+Requer Git, Node.js **24.19.0** e npm **11 ou superior**. Para apenas conhecer o sistema, use a [demonstração online](#demonstração-online).
 
 ```bash
-git clone --branch develop https://github.com/AuditTrace/core.git AuditTrace
+git clone https://github.com/AuditTrace/core.git AuditTrace
 cd AuditTrace
 npm install
 npm run dev:frontend
@@ -58,17 +62,42 @@ O Vite informa no terminal o endereço da interface. Esse modo inicializa uma [b
 
 ## Demonstração online
 
-> [!NOTE]
-> **Publicação em andamento.** A demonstração online ainda não foi publicada: o endereço do frontend será adicionado aqui após a conclusão do deploy e da validação do ambiente. Até lá, execute o projeto localmente pelo [início rápido](#início-rápido).
+**Endereço:** <https://audittrace.github.io/core/>. A API demonstrativa responde em `https://audittrace-api.onrender.com/api`, consumida pelo frontend (não é uma página para navegação).
 
-A estratégia prevista, ainda em revisão na PR #51, é publicar o **frontend no GitHub Pages** e o **backend no Render**, com a API demonstrativa integrada em memória (`npm run start:backend:demo`, script da PR). Ao acessar a demonstração, considere:
+A demonstração usa o **frontend estático no GitHub Pages** e o **backend no Render**, com a API demonstrativa integrada em memória, iniciada por `npm run start:backend:demo` (equivale a `node src/server.js --demo`, sem observação de arquivos). Ao acessá-la, considere:
 
-- **Inicialização a frio.** O plano gratuito do Render suspende o backend após inatividade, e a primeira requisição pode demorar enquanto o processo reinicia. A PR #51 trata o aviso de disponibilidade da API; essa correção só vale depois de integrada.
+- **Inicialização a frio.** O plano gratuito do Render suspende o backend após inatividade, e a primeira requisição pode demorar. Veja o [tratamento de cold start](#publicação-github-pages-e-render).
 - **Dados compartilhados.** Todos os visitantes usam a mesma base em memória; o que um cria ou altera aparece para os outros.
 - **Reinicialização.** Quando o processo do backend reinicia, os [cenários iniciais](#base-demonstrativa-inicial) são restaurados e o que foi criado é descartado.
-- **Sem autenticação real.** A identidade é demonstrativa, como descrito em [Identidades demonstrativas](#identidades-demonstrativas).
+- **Identidades simuladas.** Não há autenticação nem autorização reais, como descrito em [Identidades demonstrativas](#identidades-demonstrativas).
 - **Somente dados fictícios.** Não informe dados reais ou sensíveis.
 - **Sem Supabase na demonstração.** A composição demonstrativa não usa o banco. Os repositories Supabase de Auditoria e Evidências (e o de Alertas, ainda não montado na API) pertencem ao modo padrão, descrito em [Modos de execução](#modos-de-execução).
+
+### Publicação (GitHub Pages e Render)
+
+```mermaid
+flowchart LR
+    V([Visitante]) --> P[Frontend estático<br/>GitHub Pages]
+    P -->|VITE_API_BASE_URL<br/>HTTPS, /api| R[API demonstrativa<br/>Render, em memória]
+    R -.->|sem acesso| S[(Supabase)]
+```
+
+| Variável                   | Onde              | Função                                                                                                                                                                                                                                                                |
+| :------------------------- | :---------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_BASE_PATH`           | Build do frontend | Prefixo das rotas e dos assets (por padrão `/`). No workflow vem do `configure-pages`, para publicar em um subcaminho do GitHub Pages.                                                                                                                                |
+| `VITE_API_BASE_URL`        | Build do frontend | Endereço absoluto da API, definido como variável do repositório. Um validador (`validateApiBaseUrl.mjs`) interrompe o build se não for `https://` com o caminho exato `/api`, sem credenciais, consulta ou fragmento. Sem ela, o frontend usa `/api` (proxy do Vite). |
+| `VITE_API_READINESS_CHECK` | Build do frontend | Com `true` (definido no workflow de publicação), ativa a sondagem de prontidão da API. Fora disso, o desenvolvimento local não a executa.                                                                                                                             |
+| `CORS_ALLOWED_ORIGINS`     | Backend           | Lista de origens permitidas, separadas por vírgula. Vazia, o CORS não é aplicado (o proxy do Vite dispensa). O Blueprint define a origem do GitHub Pages.                                                                                                             |
+| `HOST`                     | Backend           | Endereço de escuta. No modo demonstrativo o padrão é `127.0.0.1`; o Render usa `0.0.0.0`.                                                                                                                                                                             |
+| `PORT`                     | Backend           | Porta de escuta (padrão `3000`).                                                                                                                                                                                                                                      |
+
+**Cold start.** Com a sondagem ativa, o layout consulta `GET /api/health` antes de renderizar as telas que dependem da API: tenta repetidamente (a cada 2 s, com limite de 8 s por tentativa) até o **prazo total de 75 segundos** e exibe a mensagem "Inicializando ambiente demonstrativo". Se a API não responder no prazo, a tela oferece **Tentar novamente** e **Abrir modo demonstração**, a recuperação manual. Somente falhas de rede, tempo esgotado e respostas 5xx são repetidas; outros erros interrompem a sondagem.
+
+**Modos demonstrativos independentes.** A sondagem não se aplica às telas que não usam a API: as rotas com `?fonte=demo` (Dashboard, Alertas e Políticas), a Auditoria sem `?fonte=api` e a demonstração isolada de Compras (`VITE_PURCHASES_ISOLATED_DEMO`) continuam funcionando com dados do navegador mesmo com a API indisponível.
+
+**Workflow.** `.github/workflows/deploy-pages.yml` roda em `push` na `main` ou manualmente: instala com `npm ci`, valida a URL da API, gera o build com as variáveis acima, copia `index.html` para `404.html` (fallback das rotas do React Router) e cria `.nojekyll`. A etapa de deploy só executa na `main`; em outras branches o workflow apenas constrói o artefato.
+
+**Blueprint do Render.** `render.yaml` declara o serviço web `audittrace-api` (Node `24.19.0`, plano gratuito, branch `main`), com `npm ci` na construção, `npm run start:backend:demo` na inicialização e `/api/health` como verificação de saúde. Define `HOST`, `NODE_VERSION` e `CORS_ALLOWED_ORIGINS`; não usa credenciais Supabase.
 
 ---
 
@@ -499,9 +528,6 @@ Os testes de Fornecedores cobrem a DFS recursiva (risco direto e indireto, camin
 
 ## Como clonar e instanciar o projeto
 
-> [!IMPORTANT]
-> Enquanto a integração final não for promovida para `main`, utilize a branch **`develop`**: ela reúne os módulos e os scripts descritos neste guia, e a `main` ainda não contém todos eles.
-
 ### Pré-requisitos
 
 - [Git](https://git-scm.com/)
@@ -510,18 +536,18 @@ Os testes de Fornecedores cobrem a DFS recursiva (risco direto e indireto, camin
 
 ### Instalação
 
-Ao clonar do GitHub sem indicar um nome, o padrão é criar uma pasta chamada `core`. Os comandos abaixo já criam a pasta **`AuditTrace`** e posicionam o clone na branch `develop`.
+Ao clonar do GitHub sem indicar um nome, o padrão é criar uma pasta chamada `core`. Os comandos abaixo já criam a pasta **`AuditTrace`** e usam a branch padrão (`main`), que contém os módulos e os scripts descritos neste guia.
 
 <details open>
 <summary><strong>Windows</strong> (PowerShell ou Prompt de Comando)</summary>
 
 ```powershell
-git clone --branch develop https://github.com/AuditTrace/core.git AuditTrace
+git clone https://github.com/AuditTrace/core.git AuditTrace
 cd AuditTrace
 npm install
 ```
 
-Se você já tiver clonado como `core`, renomeie a pasta (`Rename-Item core AuditTrace` no PowerShell ou `ren core AuditTrace` no CMD) e, dentro dela, execute `git switch develop`.
+Se você já tiver clonado como `core`, renomeie a pasta (`Rename-Item core AuditTrace` no PowerShell ou `ren core AuditTrace` no CMD).
 
 </details>
 
@@ -529,18 +555,18 @@ Se você já tiver clonado como `core`, renomeie a pasta (`Rename-Item core Audi
 <summary><strong>Linux e macOS</strong> (Terminal)</summary>
 
 ```bash
-git clone --branch develop https://github.com/AuditTrace/core.git AuditTrace
+git clone https://github.com/AuditTrace/core.git AuditTrace
 cd AuditTrace
 npm install
 ```
 
-Se você já tiver clonado como `core`, renomeie a pasta (`mv core AuditTrace`) e, dentro dela, execute `git switch develop`.
+Se você já tiver clonado como `core`, renomeie a pasta (`mv core AuditTrace`).
 
 </details>
 
 ### Configuração
 
-Fornecedores, Políticas e as demais telas demonstrativas funcionam sem credenciais. A consulta de Auditoria e Evidências usa o Supabase: copie `apps/backend/.env.example` para `apps/backend/.env` e preencha `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` (`PORT` é opcional, padrão `3000`). O servidor inicia mesmo sem essa configuração; operações que precisem do cliente falham com `503 SUPABASE_UNAVAILABLE`.
+Fornecedores, Políticas e as demais telas demonstrativas funcionam sem credenciais. A consulta de Auditoria e Evidências usa o Supabase: copie `apps/backend/.env.example` para `apps/backend/.env` e preencha `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` (`PORT` é opcional, padrão `3000`; `HOST` e `CORS_ALLOWED_ORIGINS` são usados na [publicação](#publicação-github-pages-e-render)). O servidor inicia mesmo sem essa configuração; operações que precisem do cliente falham com `503 SUPABASE_UNAVAILABLE`.
 
 > [!WARNING]
 > Nunca versione o arquivo `.env` nem exponha credenciais no frontend, em logs ou em respostas HTTP. Não use o prefixo `VITE_` para segredos. Não conecte ao ambiente Supabase remoto sem autorização específica da equipe.
