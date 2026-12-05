@@ -235,12 +235,14 @@ test('R01, R02 and FIFO review share purchases, alerts and the audit chain', asy
 test('Alertas e Dashboard derivam disponibilidade da mesma evidência vinculada', async (t) => {
   const evidenceRepository = createInMemoryEvidenceRepository()
   let evidenceUnavailable = false
+  let evidenceReads = 0
   const request = await startApi(t, {
     demo: true,
     demoDependencies: {
       evidenceRepository: {
         ...evidenceRepository,
         findAll(filters) {
+          evidenceReads += 1
           if (evidenceUnavailable) throw new Error('Evidence read failed.')
           return evidenceRepository.findAll(filters)
         },
@@ -301,7 +303,9 @@ test('Alertas e Dashboard derivam disponibilidade da mesma evidência vinculada'
     [details.auditEventId],
   )
 
+  evidenceReads = 0
   const review = await request(`${alertPath}/reviews`, 200, reviewInput)
+  assert.equal(evidenceReads, 1)
   assert.deepEqual(review.alert.evidenceIds, confirmed.evidenceIds)
   assert.equal(review.alert.evidenceAvailable, true)
   assert.deepEqual((await request('/dashboard/summary')).recentOpenAlerts, [])
