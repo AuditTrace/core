@@ -158,6 +158,9 @@ function filterAuditEvents(events, filters, actorName) {
         event.actorId,
         actorName(event.actorId),
         event.entityId,
+        typeof event.evidenceData?.alertId === 'string'
+          ? event.evidenceData.alertId
+          : null,
         entityLabel(event),
         event.relatedPolicyCode,
         event.details,

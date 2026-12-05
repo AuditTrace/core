@@ -1,4 +1,5 @@
 import { FileCheck2, ShieldAlert } from 'lucide-react'
+import { Link } from 'react-router'
 import { RiskBadge, StatusBadge } from '@/shared/components'
 import {
   Badge,
@@ -22,6 +23,7 @@ import {
 
 function AlertDetailSheet({
   alert,
+  isDemoMode,
   fifoPosition,
   open,
   onOpenChange,
@@ -95,6 +97,16 @@ function AlertDetailSheet({
             </p>
           </section>
 
+          {!isDemoMode && alert.subjectType === 'purchase_order' && (
+            <Button variant="outline" size="sm" asChild>
+              <Link
+                to={'/compras?compra=' + encodeURIComponent(alert.subjectId)}
+              >
+                Ver compra {alert.subjectId}
+              </Link>
+            </Button>
+          )}
+
           <Separator />
 
           <section className="space-y-2">
@@ -121,6 +133,17 @@ function AlertDetailSheet({
               <p className="text-xs text-text-secondary">
                 Nenhuma evidência vinculada até o momento.
               </p>
+            )}
+            {!isDemoMode && (
+              <Button variant="outline" size="sm" asChild>
+                <Link
+                  to={
+                    '/auditoria?fonte=api&busca=' + encodeURIComponent(alert.id)
+                  }
+                >
+                  Ver registros relacionados na auditoria
+                </Link>
+              </Button>
             )}
           </section>
 

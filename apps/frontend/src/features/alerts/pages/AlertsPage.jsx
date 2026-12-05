@@ -1011,6 +1011,7 @@ function AlertsPage() {
 
       <AlertDetailSheet
         alert={detailAlert}
+        isDemoMode={isDemoMode}
         fifoPosition={
           detailAlert ? (fifoPositionMap.get(detailAlert.id) ?? null) : null
         }
