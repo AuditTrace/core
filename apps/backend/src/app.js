@@ -43,16 +43,22 @@ function createApp({
   demo = false,
   auditService,
   demoDependencies,
+  preparedDemoServices,
   supplierService,
 } = {}) {
-  if (demo && (auditService || supplierService)) {
+  if (
+    (demo && (auditService || supplierService)) ||
+    (!demo && preparedDemoServices)
+  ) {
     throw new TypeError(
       'The integrated demo uses its own in-memory audit and supplier services.',
     )
   }
 
   const app = express()
-  const demoServices = demo ? createDemoServices(demoDependencies) : null
+  const demoServices = demo
+    ? (preparedDemoServices ?? createDemoServices(demoDependencies))
+    : null
   const resolvedSupplierService =
     demoServices?.supplierService ??
     supplierService ??
