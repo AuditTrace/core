@@ -10,6 +10,10 @@ Apoio à decisão para riscos e conformidade em compras corporativas B2B: polít
 
 Projeto Integrador da formação **Ada DiverseDEV**, desenvolvido em parceria com o **Mercado Eletrônico**.
 
+### [Acessar a demonstração online](https://audittrace.github.io/core/)
+
+<sub>Ambiente compartilhado com dados fictícios e sem autenticação real. A primeira abertura pode levar até 75 segundos, enquanto a API desperta ([saiba mais](#demonstração-online)).</sub>
+
 ![React](https://img.shields.io/badge/React-19-140C87?style=flat-square&logo=react&logoColor=43BCCF)
 ![Vite](https://img.shields.io/badge/Vite-8-140C87?style=flat-square&logo=vite&logoColor=B8E34B)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-140C87?style=flat-square&logo=tailwindcss&logoColor=43BCCF)
@@ -37,10 +41,10 @@ Projeto Integrador da formação **Ada DiverseDEV**, desenvolvido em parceria co
 
 ## Início rápido
 
-Requer Git, Node.js **24.19.0** e npm **11 ou superior**. Enquanto a integração final não for promovida para a `main`, use a branch **`develop`**.
+Requer Git, Node.js **24.19.0** e npm **11 ou superior**. Para apenas conhecer o sistema, use a [demonstração online](#demonstração-online).
 
 ```bash
-git clone --branch develop https://github.com/AuditTrace/core.git AuditTrace
+git clone https://github.com/AuditTrace/core.git AuditTrace
 cd AuditTrace
 npm install
 npm run dev:frontend
@@ -58,8 +62,7 @@ O Vite informa no terminal o endereço da interface. Esse modo inicializa uma [b
 
 ## Demonstração online
 
-> [!NOTE]
-> **Aguardando validação final.** A configuração de publicação está integrada à `develop`, mas o ambiente online ainda não foi validado: o endereço da demonstração será adicionado aqui após essa confirmação. Até lá, execute o projeto localmente pelo [início rápido](#início-rápido).
+**Endereço:** <https://audittrace.github.io/core/>. A API demonstrativa responde em `https://audittrace-api.onrender.com/api`, consumida pelo frontend (não é uma página para navegação).
 
 A demonstração usa o **frontend estático no GitHub Pages** e o **backend no Render**, com a API demonstrativa integrada em memória, iniciada por `npm run start:backend:demo` (equivale a `node src/server.js --demo`, sem observação de arquivos). Ao acessá-la, considere:
 
@@ -95,8 +98,6 @@ flowchart LR
 **Workflow.** `.github/workflows/deploy-pages.yml` roda em `push` na `main` ou manualmente: instala com `npm ci`, valida a URL da API, gera o build com as variáveis acima, copia `index.html` para `404.html` (fallback das rotas do React Router) e cria `.nojekyll`. A etapa de deploy só executa na `main`; em outras branches o workflow apenas constrói o artefato.
 
 **Blueprint do Render.** `render.yaml` declara o serviço web `audittrace-api` (Node `24.19.0`, plano gratuito, branch `main`), com `npm ci` na construção, `npm run start:backend:demo` na inicialização e `/api/health` como verificação de saúde. Define `HOST`, `NODE_VERSION` e `CORS_ALLOWED_ORIGINS`; não usa credenciais Supabase.
-
-Enquanto a promoção para a `main` e a validação do ambiente não ocorrerem, a publicação não é considerada concluída.
 
 ---
 
@@ -527,9 +528,6 @@ Os testes de Fornecedores cobrem a DFS recursiva (risco direto e indireto, camin
 
 ## Como clonar e instanciar o projeto
 
-> [!IMPORTANT]
-> Enquanto a integração final não for promovida para `main`, utilize a branch **`develop`**: ela reúne os módulos e os scripts descritos neste guia, e a `main` ainda não contém todos eles.
-
 ### Pré-requisitos
 
 - [Git](https://git-scm.com/)
@@ -538,18 +536,18 @@ Os testes de Fornecedores cobrem a DFS recursiva (risco direto e indireto, camin
 
 ### Instalação
 
-Ao clonar do GitHub sem indicar um nome, o padrão é criar uma pasta chamada `core`. Os comandos abaixo já criam a pasta **`AuditTrace`** e posicionam o clone na branch `develop`.
+Ao clonar do GitHub sem indicar um nome, o padrão é criar uma pasta chamada `core`. Os comandos abaixo já criam a pasta **`AuditTrace`** e usam a branch padrão (`main`), que contém os módulos e os scripts descritos neste guia.
 
 <details open>
 <summary><strong>Windows</strong> (PowerShell ou Prompt de Comando)</summary>
 
 ```powershell
-git clone --branch develop https://github.com/AuditTrace/core.git AuditTrace
+git clone https://github.com/AuditTrace/core.git AuditTrace
 cd AuditTrace
 npm install
 ```
 
-Se você já tiver clonado como `core`, renomeie a pasta (`Rename-Item core AuditTrace` no PowerShell ou `ren core AuditTrace` no CMD) e, dentro dela, execute `git switch develop`.
+Se você já tiver clonado como `core`, renomeie a pasta (`Rename-Item core AuditTrace` no PowerShell ou `ren core AuditTrace` no CMD).
 
 </details>
 
@@ -557,12 +555,12 @@ Se você já tiver clonado como `core`, renomeie a pasta (`Rename-Item core Audi
 <summary><strong>Linux e macOS</strong> (Terminal)</summary>
 
 ```bash
-git clone --branch develop https://github.com/AuditTrace/core.git AuditTrace
+git clone https://github.com/AuditTrace/core.git AuditTrace
 cd AuditTrace
 npm install
 ```
 
-Se você já tiver clonado como `core`, renomeie a pasta (`mv core AuditTrace`) e, dentro dela, execute `git switch develop`.
+Se você já tiver clonado como `core`, renomeie a pasta (`mv core AuditTrace`).
 
 </details>
 
