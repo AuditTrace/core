@@ -39,6 +39,95 @@ function markMemoryDemo(_request, response, next) {
   next()
 }
 
+const demoServiceMethods = {
+  purchaseService: [
+    'listPurchases',
+    'listDemoActors',
+    'getPurchase',
+    'getPurchaseHistory',
+    'getPurchaseTrace',
+    'changePurchaseAmount',
+    'approvePurchase',
+    'rejectPurchase',
+    'createPurchase',
+  ],
+  supplierService: [
+    'listSuppliers',
+    'createSupplier',
+    'getSupplier',
+    'updateSupplier',
+    'deleteSupplier',
+    'recordSecurityAssessment',
+    'addDependency',
+    'removeDependency',
+    'analyzeSupplierDependencies',
+    'runSupplierRiskChecks',
+    'listPolicies',
+  ],
+  alertsService: ['listAlerts', 'peekNextAlert', 'getAlert', 'reviewAlert'],
+  auditService: ['listAuditEvents', 'createEvidence', 'listEvidence'],
+}
+
+function validateDemoServices(services) {
+  for (const [name, methods] of Object.entries(demoServiceMethods)) {
+    if (
+      !services?.[name] ||
+      methods.some((method) => typeof services[name][method] !== 'function')
+    ) {
+      throw new TypeError(`Incomplete integrated demo composition: ${name}.`)
+    }
+  }
+  return services
+}
+
+function createDemoAlertsView({ alertsService, auditService }) {
+  function project(alert, evidenceByAlert) {
+    if (!alert) return alert
+    const evidenceIds = [...(evidenceByAlert.get(alert.id) ?? [])]
+    return {
+      ...alert,
+      evidenceIds,
+      evidenceAvailable: evidenceIds.length > 0,
+    }
+  }
+
+  async function evidenceByAlert() {
+    const evidence = await auditService.listEvidence()
+    const byAlert = new Map()
+    for (const item of evidence) {
+      if (!item.alertId) continue
+      const ids = byAlert.get(item.alertId) ?? new Set()
+      ids.add(item.id)
+      byAlert.set(item.alertId, ids)
+    }
+    return byAlert
+  }
+
+  return {
+    ...alertsService,
+    async listAlerts(...args) {
+      const alerts = await alertsService.listAlerts(...args)
+      const links = await evidenceByAlert()
+      return alerts.map((alert) => project(alert, links))
+    },
+    async getAlert(...args) {
+      const alert = await alertsService.getAlert(...args)
+      return project(alert, await evidenceByAlert())
+    },
+    async peekNextAlert(...args) {
+      const alert = await alertsService.peekNextAlert(...args)
+      return project(alert, await evidenceByAlert())
+    },
+    async reviewAlert(...args) {
+      const result = await alertsService.reviewAlert(...args)
+      return {
+        ...result,
+        alert: project(result.alert, await evidenceByAlert()),
+      }
+    },
+  }
+}
+
 function createApp({
   demo = false,
   auditService,
@@ -57,12 +146,14 @@ function createApp({
 
   const app = express()
   const demoServices = demo
-    ? (preparedDemoServices ?? createDemoServices(demoDependencies))
+    ? validateDemoServices(
+        preparedDemoServices ?? createDemoServices(demoDependencies),
+      )
     : null
   const resolvedSupplierService =
-    demoServices?.supplierService ??
-    supplierService ??
-    createSupplierService(createSupplierRepository())
+    demoServices !== null
+      ? demoServices.supplierService
+      : (supplierService ?? createSupplierService(createSupplierRepository()))
 
   if (demoServices) {
     app.use('/api', markMemoryDemo)
@@ -82,8 +173,10 @@ function createApp({
   })
 
   if (demoServices) {
-    const { purchaseService, alertsService } = demoServices
-    const alertController = createAlertController({ alertsService })
+    const { purchaseService } = demoServices
+    const alertController = createAlertController({
+      alertsService: createDemoAlertsView(demoServices),
+    })
     app.use('/api/purchases', createPurchasesRouter(purchaseService))
     app.use('/api/alerts', createAlertRoutes({ alertController }))
   }
@@ -92,9 +185,9 @@ function createApp({
     '/api/audit-events',
     createAuditRouter({
       auditService:
-        demoServices?.auditService ??
-        auditService ??
-        createDefaultAuditService(),
+        demoServices !== null
+          ? demoServices.auditService
+          : (auditService ?? createDefaultAuditService()),
     }),
   )
 

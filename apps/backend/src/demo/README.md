@@ -1,5 +1,9 @@
 # Base demonstrativa integrada
 
+Na sessão inicial há 12 compras, 8 fornecedores, 7 avaliações, 9 dependências, 3 alertas e 3 evidências vinculadas aos alertas e aos respectivos eventos de auditoria. O instante de `now` referencia as datas fictícias; o relógio operacional de Fornecedores avança separadamente e pode ser injetado em testes. A composição rejeita serviços demonstrativos incompletos antes de montar as rotas, sem recorrer aos serviços padrão ou ao Supabase remoto.
+
+As rotas demonstrativas de leitura de Alertas projetam `evidenceIds` e `evidenceAvailable` a partir de `auditService.listEvidence()`, sem alterar o serviço compartilhado nem duplicar registros. Alertas novos sem evidência continuam com lista vazia. A fonte oficial dos vínculos é Auditoria; o modo padrão não recebe essa projeção.
+
 `createSeededDemoServices()` em [scenarios.js](./scenarios.js) cria uma composição nova com `createDemoServices()` e `createSupplierRepository([])`. Não aceita repositories externos, não lê `.env` e não importa o cliente Supabase. Os registros são criados exclusivamente pelos serviços públicos de Compras e Fornecedores; Alertas e Auditoria recebem apenas os efeitos que esses casos de uso realmente produzem. Não há fallback para banco ou dados legados.
 
 Com a autorização da responsável pela arquitetura, [server.js](../server.js) aguarda o inicializador antes de abrir a porta e entrega a composição pronta a [app.js](../app.js), que monta as rotas oficiais. O modo padrão continua usando sua composição anterior; somente `--demo` seleciona esta base. A chamada direta `createApp({ demo: true })` continua criando uma sessão vazia para os testes isolados existentes.
@@ -52,5 +56,7 @@ As rotas de Compras, Fornecedores, Alertas, Auditoria e Políticas foram verific
 O frontend deverá usar os IDs de compra retornados na sessão; eles não são fixos. Os atores são demonstrativos, não autenticação real. Esta base é fictícia e exclusivamente local.
 
 ## Uso de IA
+
+Na revisão da PR #44, Codex auxiliou na correção do relógio, validação da composição, vínculo de evidências pelos contratos públicos e projeção de leitura dos alertas demonstrativos, além de testes e documentação direcionados. As correções foram confrontadas com os serviços existentes; revisão humana continua necessária.
 
 Codex auxiliou na preparação do inicializador, testes e documentação desta branch. As sugestões foram confrontadas com os serviços e verificadas por testes locais; não são atribuídas às implementações originais dos demais integrantes. A revisão automatizada complementa, mas não substitui, revisão humana.

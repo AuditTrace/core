@@ -166,6 +166,27 @@ test('historical alerts and audit remain linked; reserved R01 and R02 stay untou
   const events = await services.auditService.listAuditEvents()
   assert.equal(alerts.length, 3)
   assert.equal(events.length, 5)
+  const evidence = await services.auditService.listEvidence()
+  assert.equal(evidence.length, 3)
+  assert.equal(new Set(evidence.map(({ alertId }) => alertId)).size, 3)
+  for (const item of evidence) {
+    const alert = alerts.find(({ id }) => id === item.alertId)
+    const event = events.find(({ id }) => id === item.auditEventId)
+    assert.ok(alert)
+    assert.ok(event)
+    assert.equal(event.entityId, alert.subjectId)
+    assert.equal(event.relatedPolicyCode, alert.policyCode)
+    assert.equal(event.evidenceData?.alertId, alert.id)
+  }
+  const restored = await freshScenario()
+  const restoredAlerts = await restored.services.alertsService.listAlerts()
+  const restoredEvidence = await restored.services.auditService.listEvidence()
+  assert.equal(restoredEvidence.length, 3)
+  assert.ok(
+    restoredEvidence.every(({ alertId }) =>
+      restoredAlerts.some(({ id }) => id === alertId),
+    ),
+  )
   assert.deepEqual(
     alerts.map(({ policyCode }) => policyCode),
     ['R01', 'R01', 'R02'],
@@ -204,6 +225,38 @@ test('historical alerts and audit remain linked; reserved R01 and R02 stay untou
     ).status,
     'pending_approval',
   )
+})
+
+test('operational supplier clock advances independently from scenario dates', async () => {
+  let currentTime = new Date(now)
+  const { services, ids } = await createSeededDemoServices({
+    now,
+    clock: () => currentTime,
+  })
+  const initial = await services.supplierService.getSupplier({
+    supplierId: ids.supplierIds.nexora,
+  })
+  assert.equal(initial.assessmentStatus, 'current')
+  const initialAssessedAt = initial.assessments[0].assessedAt
+  currentTime = new Date(now.getTime() + 2 * 86400000)
+  const laterAssessment =
+    await services.supplierService.recordSecurityAssessment({
+      supplierId: ids.supplierIds.nexora,
+      assessorId: 'USR-001',
+      assessedAt: new Date(currentTime.getTime() - 1000).toISOString(),
+      expiresAt: new Date(currentTime.getTime() + 86400000).toISOString(),
+      criteria: Object.fromEntries(
+        [
+          'informationSecurityPolicy',
+          'accessControl',
+          'incidentManagement',
+          'supplierChainSecurity',
+          'vulnerabilityManagement',
+        ].map((criterion) => [criterion, true]),
+      ),
+    })
+  assert.equal(laterAssessment.assessments.length, 2)
+  assert.equal(laterAssessment.assessments[0].assessedAt, initialAssessedAt)
 })
 
 test('R01 and R02 execute on a disposable instance and a fresh instance resets all effects', async () => {

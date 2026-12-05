@@ -42,6 +42,8 @@ npm run start:backend
 
 ### Demonstração integrada
 
+A base exclusiva de apresentação inicia com 12 compras, 8 fornecedores, 7 avaliações, 9 dependências e 3 alertas. Somente `dev:backend:demo` executa o inicializador antes de abrir a API; os serviços de Compras, Fornecedores, Alertas e Auditoria compartilham as mesmas instâncias em memória, sem acesso ao Supabase remoto. Reiniciar esse backend restaura os registros iniciais. As datas dos cenários usam o instante de inicialização como referência, mas o relógio operacional de Fornecedores continua avançando. Cada alerta inicial possui evidência vinculada ao evento de auditoria correspondente.
+
 Para demonstrar Compras, Fornecedores, Alertas, Auditoria e Políticas com a mesma API local, execute `npm run dev:backend:demo` no terminal do backend e `npm run dev:frontend` no segundo terminal. O formulário de Compras carrega o catálogo da API. `VITE_PURCHASES_ISOLATED_DEMO` habilita o campo manual apenas no roteiro da prévia isolada de Compras.
 
 Abra o endereço `Local` informado pelo Vite, pois a porta do frontend pode variar. Nesse endereço, consulte `/api/health` e confirme que a mensagem contém `in-memory` antes de iniciar o roteiro.

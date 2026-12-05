@@ -49,6 +49,35 @@ test('official demo API serves one seeded catalog and linked governance records'
     assert.equal(purchases.body.data.length, 12)
     assert.equal(alerts.body.data.length, 3)
     assert.equal(events.body.data.length, 5)
+    const evidence = await services.auditService.listEvidence()
+    assert.equal(evidence.length, 3)
+    for (const alert of alerts.body.data) {
+      const linked = evidence.filter((item) => item.alertId === alert.id)
+      assert.equal(linked.length, 1)
+      assert.deepEqual(
+        alert.evidenceIds,
+        linked.map(({ id }) => id),
+      )
+      assert.equal(alert.evidenceAvailable, true)
+      assert.ok(
+        events.body.data.some(({ id }) => id === linked[0].auditEventId),
+      )
+    }
+    const [next, detail, withEvidence] = await Promise.all([
+      request(server.base, '/api/alerts/next'),
+      request(server.base, `/api/alerts/${alerts.body.data[0].id}`),
+      request(server.base, '/api/alerts?evidenceAvailable=true'),
+    ])
+    assert.equal(next.body.data.id, alerts.body.data[0].id)
+    assert.deepEqual(
+      next.body.data.evidenceIds,
+      alerts.body.data[0].evidenceIds,
+    )
+    assert.deepEqual(
+      detail.body.data.evidenceIds,
+      alerts.body.data[0].evidenceIds,
+    )
+    assert.equal(withEvidence.body.data.length, 3)
     assert.ok(policies.body.data.length >= 4)
     assert.ok(
       purchases.body.data.every(({ supplierId }) =>
@@ -77,6 +106,22 @@ test('official demo API serves one seeded catalog and linked governance records'
     assert.ok(
       r03.body.data.findings.some(({ policyCode }) => policyCode === 'R03'),
     )
+    const review = await request(
+      server.base,
+      `/api/alerts/${alerts.body.data[0].id}/reviews`,
+      'POST',
+      {
+        actorId: 'USR-001',
+        decision: 'acknowledged',
+        justification: 'Ocorrência analisada na demonstração.',
+      },
+    )
+    assert.equal(review.status, 200)
+    assert.deepEqual(
+      review.body.data.alert.evidenceIds,
+      alerts.body.data[0].evidenceIds,
+    )
+    assert.equal(review.body.data.alert.evidenceAvailable, true)
   } finally {
     await server.close()
   }
@@ -98,6 +143,13 @@ test('official API applies live R01 and R02; a new session restores both', async
     )
     assert.equal(change.status, 200)
     assert.equal(change.body.data.purchase.status, 'pending_approval')
+    const withoutEvidence = await request(
+      server.base,
+      '/api/alerts?evidenceAvailable=false',
+    )
+    assert.equal(withoutEvidence.body.data.length, 1)
+    assert.deepEqual(withoutEvidence.body.data[0].evidenceIds, [])
+    assert.equal(withoutEvidence.body.data[0].evidenceAvailable, false)
     const blocked = await request(
       server.base,
       `/api/purchases/${r02}/approvals`,
@@ -116,6 +168,20 @@ test('official API applies live R01 and R02; a new session restores both', async
     try {
       const purchases = await request(restored.base, '/api/purchases')
       assert.equal(purchases.body.data.length, 12)
+      const restoredAlerts = await request(restored.base, '/api/alerts')
+      const restoredEvidence = await second.services.auditService.listEvidence()
+      assert.equal(restoredAlerts.body.data.length, 3)
+      assert.equal(restoredEvidence.length, 3)
+      assert.ok(
+        restoredAlerts.body.data.every(
+          (alert) =>
+            alert.evidenceIds.length === 1 &&
+            restoredEvidence.some(
+              (item) =>
+                item.alertId === alert.id && item.id === alert.evidenceIds[0],
+            ),
+        ),
+      )
       const r01Original = await request(
         restored.base,
         `/api/purchases/${second.ids.purchaseIds['r01-live']}`,
@@ -146,4 +212,84 @@ test('default application mode remains distinct and cannot accept seeded service
     await server.close()
   }
   assert.throws(() => createApp({ preparedDemoServices: {} }), TypeError)
+})
+
+test('integrated demo rejects incomplete services rather than using defaults', async () => {
+  const { services } = await createSeededDemoServices()
+  assert.doesNotThrow(() =>
+    createApp({ demo: true, preparedDemoServices: services }),
+  )
+  for (const name of [
+    'purchaseService',
+    'supplierService',
+    'alertsService',
+    'auditService',
+  ]) {
+    assert.throws(
+      () =>
+        createApp({
+          demo: true,
+          preparedDemoServices: { ...services, [name]: undefined },
+        }),
+      /Incomplete integrated demo composition/,
+    )
+  }
+  assert.throws(
+    () =>
+      createApp({
+        demo: true,
+        preparedDemoServices: {
+          ...services,
+          auditService: { ...services.auditService, listAuditEvents: null },
+        },
+      }),
+    /Incomplete integrated demo composition/,
+  )
+  assert.throws(
+    () =>
+      createApp({
+        demo: true,
+        preparedDemoServices: { ...services, supplierService: undefined },
+        supplierService: {},
+      }),
+    TypeError,
+  )
+})
+
+test('official demo API accepts an assessment after the operational clock advances', async () => {
+  const initialTime = new Date('2026-12-05T12:00:00.000Z')
+  let currentTime = new Date(initialTime)
+  const { services, ids } = await createSeededDemoServices({
+    now: initialTime,
+    clock: () => currentTime,
+  })
+  const server = await listen(
+    createApp({ demo: true, preparedDemoServices: services }),
+  )
+  try {
+    currentTime = new Date(initialTime.getTime() + 2 * 86400000)
+    const result = await request(
+      server.base,
+      `/api/suppliers/${ids.supplierIds.nexora}/security-assessments`,
+      'POST',
+      {
+        assessorId: 'USR-001',
+        assessedAt: new Date(currentTime.getTime() - 1000).toISOString(),
+        expiresAt: new Date(currentTime.getTime() + 86400000).toISOString(),
+        criteria: Object.fromEntries(
+          [
+            'informationSecurityPolicy',
+            'accessControl',
+            'incidentManagement',
+            'supplierChainSecurity',
+            'vulnerabilityManagement',
+          ].map((criterion) => [criterion, true]),
+        ),
+      },
+    )
+    assert.equal(result.status, 201)
+    assert.equal(result.body.data.assessments.length, 2)
+  } finally {
+    await server.close()
+  }
 })

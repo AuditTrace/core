@@ -164,7 +164,7 @@ function criteriaWithPassCount(count) {
 
 /** Populate one fresh in-memory composition. Never pass external repositories. */
 async function initializeDemoScenarios(
-  { purchaseService, supplierService },
+  { purchaseService, supplierService, alertsService, auditService },
   { now = new Date() } = {},
 ) {
   if (!(now instanceof Date) || Number.isNaN(now.getTime())) {
@@ -271,17 +271,46 @@ async function initializeDemoScenarios(
   } catch (error) {
     if (error.code !== 'SELF_APPROVAL_FORBIDDEN') throw error
   }
+
+  // Link the actual governance records through Audit's public contract.
+  const alerts = await alertsService.listAlerts()
+  const events = await auditService.listAuditEvents()
+  for (const alert of alerts) {
+    const event = events.find(
+      (candidate) =>
+        candidate.entityId === alert.subjectId &&
+        candidate.relatedPolicyCode === alert.policyCode &&
+        candidate.evidenceData?.alertId === alert.id,
+    )
+    if (!event) {
+      throw new Error(`No audit event corresponds to alert ${alert.id}.`)
+    }
+    await auditService.createEvidence({
+      alertId: alert.id,
+      auditEventId: event.id,
+      title: `Ocorrência demonstrativa ${alert.policyCode}`,
+    })
+  }
   return { supplierIds, purchaseIds }
 }
 
 /** Create and populate a new integrated, memory-only presentation session. */
-export async function createSeededDemoServices({ now = new Date() } = {}) {
+export async function createSeededDemoServices({
+  now = new Date(),
+  clock,
+} = {}) {
   if (!(now instanceof Date) || Number.isNaN(now.getTime())) {
     throw new TypeError('A valid presentation clock is required.')
   }
+  if (clock !== undefined && typeof clock !== 'function') {
+    throw new TypeError('The operational clock must be a function.')
+  }
+  const startedAt = Date.now()
+  const operationalClock =
+    clock ?? (() => new Date(now.getTime() + Date.now() - startedAt))
   const services = createDemoServices({
     supplierRepository: createSupplierRepository([]),
-    supplierClock: () => now,
+    supplierClock: operationalClock,
   })
   const ids = await initializeDemoScenarios(services, { now })
   return { services, ids }
