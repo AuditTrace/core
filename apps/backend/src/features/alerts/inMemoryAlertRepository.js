@@ -15,6 +15,23 @@ function cloneAlert(alert) {
 }
 
 /**
+ * Valida que `evidenceIds` é um array de strings.
+ *
+ * @param {unknown} evidenceIds
+ */
+function validateEvidenceArray(evidenceIds) {
+  if (
+    !Array.isArray(evidenceIds) ||
+    !evidenceIds.every((item) => typeof item === 'string')
+  ) {
+    throw createDomainError(
+      'VALIDATION_ERROR',
+      'alert.evidenceIds must be an array of strings',
+    )
+  }
+}
+
+/**
  * Verifica se um alerta atende aos filtros simples informados.
  *
  * @param {object} alert
@@ -43,6 +60,7 @@ function matchesFilters(alert, filters = {}) {
  *
  * Complexidade Big O (considerando k = quantidade de evidências por alerta):
  * - save:     O(1 + k) médio em tempo e espaço (devido à cópia de `evidenceIds`)
+ * - update:   O(1 + k) médio em tempo e espaço (devido à cópia de `evidenceIds`)
  * - findById: O(1 + k) médio em tempo e espaço (devido à cópia de `evidenceIds`)
  * - has:      O(1) médio em tempo e espaço (não realiza cópia)
  * - findAll:  O(n + E) em tempo e espaço, onde n = total de alertas e E = total de evidências copiadas
@@ -52,26 +70,78 @@ export function createInMemoryAlertRepository() {
   const alertsById = new Map()
 
   /**
-   * Persiste um novo alerta em memória, rejeitando IDs duplicados.
+   * Persiste um novo alerta em memória, rejeitando entradas inválidas e IDs duplicados.
    *
    * @param {object} alert
    * @returns {Promise<object>}
    */
   async function save(alert) {
-    if (!alert?.id) {
-      throw createDomainError('VALIDATION_ERROR', 'Alert id is required')
+    if (!alert || typeof alert !== 'object' || Array.isArray(alert)) {
+      throw createDomainError('VALIDATION_ERROR', 'Alert object is required')
     }
 
-    if (alertsById.has(alert.id)) {
+    if (typeof alert.id !== 'string' || alert.id.trim().length === 0) {
       throw createDomainError(
-        'CONFLICT',
-        `Alert id already exists: ${alert.id}`,
+        'VALIDATION_ERROR',
+        'Alert id must be a non-empty string',
       )
     }
 
-    const stored = cloneAlert(alert)
+    validateEvidenceArray(alert.evidenceIds)
+
+    const normalizedId = alert.id.trim()
+    if (alertsById.has(normalizedId)) {
+      throw createDomainError(
+        'CONFLICT',
+        `Alert id already exists: ${normalizedId}`,
+      )
+    }
+
+    const stored = cloneAlert({ ...alert, id: normalizedId })
     alertsById.set(stored.id, stored)
     return cloneAlert(stored)
+  }
+
+  /**
+   * Atualiza um alerta existente pelo ID em O(1 + k) médio.
+   *
+   * @param {string} alertId
+   * @param {object} updates
+   * @returns {Promise<object>}
+   */
+  async function update(alertId, updates) {
+    if (typeof alertId !== 'string' || alertId.trim().length === 0) {
+      throw createDomainError(
+        'VALIDATION_ERROR',
+        'alertId must be a non-empty string',
+      )
+    }
+
+    if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
+      throw createDomainError(
+        'VALIDATION_ERROR',
+        'updates must be a plain object',
+      )
+    }
+
+    if (updates.evidenceIds !== undefined) {
+      validateEvidenceArray(updates.evidenceIds)
+    }
+
+    const normalizedId = alertId.trim()
+    const existing = alertsById.get(normalizedId)
+    if (!existing) {
+      throw createDomainError('NOT_FOUND', `Alert not found: ${normalizedId}`)
+    }
+
+    const updated = cloneAlert({
+      ...existing,
+      ...updates,
+      id: existing.id,
+    })
+
+    alertsById.set(normalizedId, updated)
+    return cloneAlert(updated)
   }
 
   /**
@@ -113,6 +183,7 @@ export function createInMemoryAlertRepository() {
 
   return {
     save,
+    update,
     findById,
     has,
     findAll,

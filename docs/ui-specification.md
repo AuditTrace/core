@@ -15,8 +15,8 @@
 
 ### Área pública
 
-- **Landing:** apresentação institucional e acesso à demonstração.
-- **Seleção de identidade:** consulta ao backend dos usuários simulados e seleção do ator demonstrativo. O endpoint e os campos ainda precisam ser definidos.
+- **Landing (`/`)** reúne apresentação institucional, pilares, funcionalidades em layout bento, fluxo de compras e links para `/acesso`. O componente `DashboardPreview` usa uma captura estática ilustrativa, com dados fictícios. Após a integração da branch de Dashboard, atualize a imagem e suas dimensões no componente e remova a máscara que cobre o ponto verde da captura provisória.
+- **Acesso (`/acesso`)** apresenta a demonstração com a Trace em pose neutra, uma seleção nativa de identidades e um botão de confirmação que encaminha para `/dashboard`. A lista é compartilhada com o header operacional. A preferência inicial usa o último ator confirmado no navegador ou o padrão da store. O endpoint e os campos para uma consulta futura ao backend aguardam definição.
 
 ### App Shell operacional
 
@@ -34,7 +34,7 @@ A biblioteca v1 reúne cinco SVGs em `apps/frontend/src/assets/trace/`. A versã
 
 | Variante de `TraceMascot` | SVG                          | Uso nesta etapa                                                                             |
 | ------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------- |
-| `neutral`                 | `neutra.svg`                 | Disponível na biblioteca de variantes.                                                      |
+| `neutral`                 | `neutra.svg`                 | Painel institucional da página de acesso demonstrativo.                                     |
 | `wave`                    | `acenando-olhos-abertos.svg` | Disponível para uso futuro.                                                                 |
 | `happyWave`               | `acenando-feliz.svg`         | Mini-banner de boas-vindas no popover, com contagem dinâmica, e ilustração do estado vazio. |
 | `confused`                | `confusa-404.svg`            | Página 404, ao lado da mensagem e do link de retorno à visão geral.                         |
@@ -117,15 +117,17 @@ Fornecer alternativa textual acessível com lista de fornecedores, relações e 
 - Abas: Trilha de auditoria e Evidências.
 - Eventos são apresentados sem ações de edição ou exclusão.
 - Consultas contextualizadas por entidade preservam a origem e os filtros de navegação quando possível.
+- O filtro de entidade na URL usa tipo e ID. Links antigos com apenas o ID são resolvidos quando há um único tipo correspondente. Datas de calendário inválidas na URL são ignoradas, e o período é aplicado no horário de Brasília.
 - Detalhe de evento/evidência pode ser drawer para consulta breve ou página dedicada se a quantidade de informação justificar. A seleção final depende dos contratos e do conteúdo.
 - Exibir a ordem da trilha conforme definição futura do escopo e da ordenação da lista ligada.
 
 ### Políticas e padrões
 
-- Abas: Regras de controle e Referências GRC.
-- Catálogo somente leitura; não disponibilizar configuração ou execução de motor de políticas.
-- Detalhe planejado: objetivo/descrição, critérios, referências e ocorrências relacionadas, somente quando os campos e consultas forem definidos.
-- Exibir links contextuais para alertas, eventos e entidades relacionados, sem presumir que cada política terá ocorrências.
+- A rota `/politicas-e-padroes` oferece as abas **Regras de controle** e **Referências e padrões**.
+- O catálogo somente leitura permite buscar por código, nome ou descrição e filtrar por módulo. Aba, busca, módulo e fonte podem ser compartilhados pela URL.
+- O painel lateral apresenta objetivo, condições, comportamento, evidências esperadas e referências. A ação que abriu o painel recebe o foco no fechamento.
+- A API é a fonte inicial e usa o cliente compartilhado. Se o endpoint estiver indisponível, o catálogo mostra um erro com opção de nova tentativa. **Abrir demonstração** ou `?fonte=demo` seleciona explicitamente o catálogo local.
+- A [nota de implementação](./policies-interface.md) registra a origem do catálogo, o formato consumido e as pendências de integração.
 
 ## Páginas, drawers e modais
 
@@ -157,7 +159,9 @@ Para cada consulta ou ação, prever estados de carregamento, vazio, erro e suce
 
 O header exibe e permite trocar o ator simulado da lista local. A consulta de atores ao backend é planejada. A UI pode usar o papel demonstrativo para sugerir atalhos contextuais, conforme a decisão de produto, mas não deve ocultar ações como controle de autorização nem alegar que um ator está autenticado.
 
-A representação técnica de `role` versus `roles`, o conjunto de papéis, os nomes exibidos e a persistência da escolha precisam de alinhamento. Qualquer ação continua submetida ao backend e às regras de domínio; a seleção de usuário não substitui validação de R01/R02.
+O menu oferece **Voltar à página inicial** abaixo das identidades, após um separador e com o ícone de casa. A ação usa o mesmo padrão de foco e seleção dos itens do menu. Ao ativá-la, o menu fecha e a landing (`/`) abre sem recarregar a aplicação, preservando a identidade demonstrativa.
+
+O identificador demonstrativo fica salvo no navegador após a confirmação em `/acesso` ou a troca pelo header. A representação técnica de `role` versus `roles` e os dados de identidade que a API vai fornecer precisam de alinhamento. As ações continuam submetidas ao backend e às regras de domínio, incluindo as validações de R01/R02.
 
 ## Pendências para detalhamento
 

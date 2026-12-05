@@ -12,6 +12,7 @@
     "dev": "npm run dev:frontend",
     "dev:frontend": "npm run dev --workspace=@audittrace/frontend",
     "dev:backend": "npm run dev --workspace=@audittrace/backend",
+    "dev:backend:demo": "npm run dev:demo --workspace=@audittrace/backend",
     "build": "npm run build:frontend",
     "build:frontend": "npm run build --workspace=@audittrace/frontend",
     "preview": "npm run preview:frontend",

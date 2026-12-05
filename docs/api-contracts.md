@@ -1,6 +1,6 @@
 # Contratos da API e dos módulos
 
-**Status:** os envelopes e a infraestrutura HTTP compartilhada estão implementados; endpoints de domínio descritos aqui continuam propostos e ainda não estão implementados. `GET /api/health` é o endpoint operacional existente. A interface é em português; API e código são em inglês. O modelo PostgreSQL alvo também usa inglês em `snake_case`; até a responsável pelo banco ajustar o schema, repositories isolam os nomes portugueses atualmente existentes na PR #2.
+**Status:** os envelopes e a infraestrutura HTTP compartilhada estão implementados. `GET /api/health` e `GET /api/audit-events` são endpoints operacionais; os demais endpoints de domínio continuam propostos. A consulta de auditoria usa o contrato `audit_events` do schema v2 da PR #13, já integrado em `develop`. A interface é em português; API e código são em inglês.
 
 ## Princípios do contrato
 
@@ -19,17 +19,17 @@ A PR #2 já contém oito tabelas, ainda com nomes de tabela/coluna em português
 
 Controllers/services trabalham com modelos ingleses. Cada repository traduz nomes/formatos do banco para o domínio. Mapeamento alvo de referência:
 
-| Aplicação/API                                                      | Tabela/campo alvo                                                       |
-| ------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| `actorId`, `displayName`, `role`                                   | `users.id`, `display_name`, `role`                                      |
-| `policyCode`, `name`, `active`                                     | `policies.code`, `name`, `active`                                       |
-| `supplierId`, `name`, `reviewStatus`, `criticality`                | `suppliers.id`, `name`, `review_status`, `criticality` (proposta)       |
-| `purchaseId`, `supplierId`, `requesterId`, `amountCents`, `status` | `purchase_orders.id`, `supplier_id`, `requester_id`, `amount`, `status` |
-| `approvalId`, `approverId`, `approvedAmountCents`, `status`        | `purchase_approvals` proposta, vinculada a `purchase_orders` e `users`  |
-| `assessmentId`, `assessedAt`, `expiresAt`                          | `security_assessments` proposta, vinculada a `suppliers`                |
-| `eventId`, `previousEventId`, `eventType`, `occurredAt`            | `audit_events.id`, `previous_event_id`, `event_type`, `created_at`      |
-| `alertId`, `policyCode`, `subjectId`, `severity`, `status`         | `alerts.id`, `policy_code`, `subject_id`, `severity`, `status`          |
-| `evidenceId`, `externalReference`                                  | `evidence.id`, `external_reference`                                     |
+| Aplicação/API                                                       | Tabela/campo alvo                                                                     |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `actorId`, `displayName`, `role`                                    | `users.id`, `display_name`, `role`                                                    |
+| `policyCode`, `name`, `active`                                      | `policies.code`, `name`, `active`                                                     |
+| `supplierId`, `name`, `reviewStatus`, `criticality`                 | `suppliers.id`, `name`, `review_status`, `criticality` (proposta)                     |
+| `purchaseId`, `supplierId`, `requesterId`, `amountCents`, `status`  | `purchase_orders.id`, `supplier_id`, `requester_id`, `amount`, `status`               |
+| `approvalId`, `approverId`, `approvedAmountCents`, `status`         | `purchase_approvals` proposta, vinculada a `purchase_orders` e `users`                |
+| `assessmentId`, `assessedAt`, `expiresAt`                           | `security_assessments` proposta, vinculada a `suppliers`                              |
+| `id`, `sequenceNumber`, `previousEventId`, `eventType`, `createdAt` | `audit_events.id`, `sequence_number`, `previous_event_id`, `event_type`, `created_at` |
+| `alertId`, `policyCode`, `subjectId`, `severity`, `status`          | `alerts.id`, `policy_code`, `subject_id`, `severity`, `status`                        |
+| `evidenceId`, `externalReference`                                   | `evidence.id`, `external_reference`                                                   |
 
 Enquanto o schema continuar com os nomes da PR, o repository usa o mapeamento de transição documentado em [data-model.md](./data-model.md); controllers e frontend não recebem nomes portugueses nem respostas brutas do cliente Supabase.
 
@@ -67,37 +67,45 @@ Listas usam `data: []`. Erro:
 - `apiClient` em `apps/frontend/src/shared/api/apiClient.js` oferece `get`, `post`, `patch`, `put`, `delete` e `request`. Retorna o conteúdo de `data`; erros lançam `ApiError` com `code`, `status` e `details` opcionais. `204` e sucesso sem corpo retornam `null`.
 - Exemplo: `const purchases = await apiClient.get('/purchases', { query: { status: 'pending' }, signal })`. Escritas aceitam o objeto JSON como segundo argumento, por exemplo `await apiClient.post('/purchases', input)`.
 - `VITE_API_BASE_URL` pode apontar para a origem/base pública da API em outra implantação. Seu padrão é `/api`, usando o proxy do Vite no desenvolvimento. Não coloque segredos nessa variável.
-- O cliente Supabase é server-only e obtido por `getSupabaseClient()` de `apps/backend/src/config/supabase.js`; repositories futuros podem importar essa função e usar a instância. Sem configuração válida, ela lança `SUPABASE_UNAVAILABLE` para ser convertida pelo middleware em `503`. Não há fallback para mock.
+- O cliente Supabase é server-only e obtido por `getSupabaseClient()` de `apps/backend/src/config/supabase.js`; os repositories de Auditoria usam essa instância para `audit_events` e `evidence`. Sem configuração válida, ela lança `SUPABASE_UNAVAILABLE`, convertido em `503`; não há fallback para mock.
 - Controllers podem lançar `createApiError(code, publicMessage, { status?, details? })` de `apps/backend/src/shared/http/apiResponses.js`. Os códigos conhecidos usam os status deste contrato por padrão; `status` pode substituir o padrão. Códigos desconhecidos tornam-se `INTERNAL_ERROR`/`500`. `publicMessage` e `details` devem conter somente dados seguros para resposta; não repasse mensagens ou objetos brutos de persistência.
 - Configure `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` em `apps/backend/.env` local. A configuração ausente não impede a inicialização do servidor. Nunca prefixe uma credencial com `VITE_`.
 - `npm run test:infra` executa testes automatizados de infraestrutura com o runner nativo do Node. Eles não conectam a serviços externos.
 
-Essa infraestrutura não implementa repositories, consultas ao schema, autenticação, operações de domínio, dashboard nem os módulos ainda em desenvolvimento. Os contratos de módulo e os detalhes de campos/estados continuam sujeitos às pendências deste documento e de `module-contracts.md`.
+A infraestrutura compartilhada não implementa autenticação, dashboard nem os demais módulos ainda em desenvolvimento. A feature `audit` implementa os repositories e a consulta de auditoria descritos abaixo; outras operações e detalhes de campos/estados continuam sujeitos às pendências deste documento e de `module-contracts.md`.
 
-## Endpoints propostos
+## Endpoints implementados e propostos
 
-| Método e path                                          | Uso                                                                    | Respostas principais       |
-| ------------------------------------------------------ | ---------------------------------------------------------------------- | -------------------------- |
-| `GET /api/health`                                      | Health check existente.                                                | `200`                      |
-| `GET /api/dashboard/summary`                           | Agregados de leitura do dashboard.                                     | `200`                      |
-| `GET /api/purchases`                                   | Listar compras.                                                        | `200`                      |
-| `POST /api/purchases`                                  | Criar compra pendente.                                                 | `201`, `400`               |
-| `GET /api/purchases/:purchaseId`                       | Consultar compra por ID textual.                                       | `200`, `404`               |
-| `PATCH /api/purchases/:purchaseId`                     | Alterar campos aprovados; mudança de valor executa R01.                | `200`, `400`, `404`, `409` |
-| `POST /api/purchases/:purchaseId/approvals`            | Registrar a decisão de aprovar; não representa uma solicitação prévia. | `201`, `400`, `404`, `409` |
-| `GET /api/suppliers`                                   | Listar fornecedores.                                                   | `200`                      |
-| `GET /api/suppliers/:supplierId`                       | Consultar fornecedor.                                                  | `200`, `404`               |
-| `POST /api/suppliers/:supplierId/security-assessments` | Registrar avaliação (usa tabela proposta).                             | `201`, `400`, `404`        |
-| `GET /api/suppliers/:supplierId/dependency-analysis`   | Calcular DFS em JS sem gravar.                                         | `200`, `404`               |
-| `POST /api/suppliers/:supplierId/risk-checks`          | Executar R03/R04 e persistir resultados. Gatilho pendente.             | `200`, `404`, `409`        |
-| `GET /api/policies`                                    | Consultar políticas predefinidas.                                      | `200`                      |
-| `GET /api/alerts`                                      | Consultar alertas e aplicar filtros de leitura.                        | `200`                      |
-| `GET /api/alerts/next`                                 | Consultar cabeça FIFO sem removê-la.                                   | `200`, `404` se vazia      |
-| `POST /api/alerts/:alertId/reviews`                    | Registrar revisão; respeito à cabeça FIFO é proposta pendente.         | `200`, `404`, `409`        |
-| `GET /api/audit-events?purchaseId=PO-1042`             | Consultar eventos associados a compra.                                 | `200`, `400`               |
-| `GET /api/audit-events?supplierId=SUP-001`             | Consultar eventos associados a fornecedor.                             | `200`, `400`               |
+| Método e path                                          | Uso                                                                                                 | Respostas principais       |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------- | -------------------------- |
+| `GET /api/health`                                      | Health check existente.                                                                             | `200`                      |
+| `GET /api/dashboard/summary`                           | Agregados de leitura do dashboard.                                                                  | `200`                      |
+| `GET /api/purchases`                                   | Listar compras.                                                                                     | `200`                      |
+| `POST /api/purchases`                                  | Criar compra pendente com fornecedor existente no catálogo integrado.                               | `201`, `400`, `404`        |
+| `GET /api/purchases/:purchaseId`                       | Consultar compra por ID textual.                                                                    | `200`, `404`               |
+| `PATCH /api/purchases/:purchaseId`                     | Alterar campos aprovados; mudança de valor executa R01.                                             | `200`, `400`, `404`, `409` |
+| `POST /api/purchases/:purchaseId/approvals`            | Registrar a decisão de aprovar; não representa uma solicitação prévia.                              | `201`, `400`, `404`, `409` |
+| `GET /api/suppliers`                                   | Listar fornecedores.                                                                                | `200`                      |
+| `GET /api/suppliers/:supplierId`                       | Consultar fornecedor.                                                                               | `200`, `404`               |
+| `POST /api/suppliers/:supplierId/security-assessments` | Registrar uma avaliação no histórico em memória e retornar o fornecedor atualizado.                 | `201`, `400`, `404`        |
+| `GET /api/suppliers/:supplierId/dependency-analysis`   | Calcular DFS em JS sem gravar.                                                                      | `200`, `404`               |
+| `POST /api/suppliers/:supplierId/risk-checks`          | Consultar achados R03/R04 e ciclos da cadeia em memória.                                            | `200`, `400`, `404`        |
+| `GET /api/policies`                                    | Consultar políticas predefinidas.                                                                   | `200`                      |
+| `GET /api/alerts`                                      | Consultar alertas e aplicar filtros de leitura.                                                     | `200`                      |
+| `GET /api/alerts/next`                                 | Consultar cabeça FIFO sem removê-la.                                                                | `200`, `404` se vazia      |
+| `POST /api/alerts/:alertId/reviews`                    | Registrar revisão; respeito à cabeça FIFO é proposta pendente.                                      | `200`, `404`, `409`        |
+| `GET /api/audit-events?purchaseId=PO-1042`             | Consultar eventos associados a uma compra; aceita também `supplierId` ou `order=asc\|desc`.         | `200`, `400`, `500`, `503` |
+| `GET /api/audit-events?supplierId=SUP-001`             | Consultar eventos associados a um fornecedor; `purchaseId` e `supplierId` não podem ser combinados. | `200`, `400`, `500`, `503` |
 
-Os endpoints `risk-checks` e `reviews` tornam explícitos comandos que podem persistir vários registros. A equipe deve aprovar seus gatilhos e campos antes da implementação. Filtros e ordenações das respostas não alteram a fila FIFO.
+`GET /api/audit-events` retorna `{ data: AuditEvent[] }`, ordenado pela sequência em ordem crescente por padrão. `order=desc` retorna a ordem inversa. No modo padrão, a API lê do Supabase e responde `503 SUPABASE_UNAVAILABLE` quando falta configuração e `500 PERSISTENCE_ERROR` quando a persistência falha.
+
+No modo demonstrativo explícito (`npm run dev:backend:demo`), a API usa dados em memória para Compras, Fornecedores, Políticas, Alertas e Auditoria. O cabeçalho `X-AuditTrace-Persistence: memory-demo` identifica a API nesse modo. No modo padrão, o cabeçalho identifica as rotas de Fornecedores e Políticas que usam a composição em memória da PR #38.
+
+No demo integrado, `GET /api/purchases/demo-actors`, `GET /api/purchases/:purchaseId/history`, `GET /api/purchases/:purchaseId/trace`, `POST /api/purchases/:purchaseId/rejection` (provisório) e `GET /api/alerts/:alertId` complementam as rotas da tabela. A evidência demonstrativa aparece no campo `evidenceData` dos eventos.
+
+Nesse modo, a revisão de alerta usa o mesmo diretório de atores demonstrativos de Compras. Um `actorId` bem formado e ausente do diretório recebe `404 NOT_FOUND` na revisão.
+
+A exclusão de um fornecedor referenciado por uma compra responde `409 CONFLICT` no demo integrado. A criação de compra com fornecedor inexistente responde `404 SUPPLIER_NOT_FOUND`. Filtros e ordenações de Alertas não alteram a fila FIFO.
 
 ## Payloads de referência
 
@@ -161,13 +169,20 @@ Se `actorId` for igual a `requesterId`, bloquear a operação, manter a compra p
 
 ```json
 {
-  "actorId": "USR-019",
+  "assessorId": "USR-001",
   "assessedAt": "2026-12-02T12:00:00Z",
-  "expiresAt": "2027-12-02T12:00:00Z"
+  "expiresAt": "2027-12-02T12:00:00Z",
+  "criteria": {
+    "informationSecurityPolicy": true,
+    "accessControl": true,
+    "incidentManagement": true,
+    "supplierChainSecurity": true,
+    "vulnerabilityManagement": false
+  }
 }
 ```
 
-O exemplo dá suporte à existência e validade temporal examinadas por R03. Campos de resultado/evidência só serão obrigatórios após definição do processo de avaliação.
+O serviço calcula a pontuação e a classificação com os cinco critérios e retorna o fornecedor atualizado com seu histórico de avaliações. O avaliador é opcional na API demonstrativa.
 
 ### Resultado da análise de dependências
 
@@ -177,9 +192,17 @@ O exemplo dá suporte à existência e validade temporal examinadas por R03. Cam
 {
   "data": {
     "supplierId": "SUP-001",
+    "dependencies": [
+      {
+        "supplierId": "SUP-001",
+        "relatedSupplierId": "SUP-002",
+        "relationType": "depends_on"
+      }
+    ],
     "riskFindings": [
       {
         "riskSupplierId": "SUP-002",
+        "riskLevel": "high",
         "path": ["SUP-001", "SUP-002"]
       }
     ],
@@ -188,7 +211,7 @@ O exemplo dá suporte à existência e validade temporal examinadas por R03. Cam
 }
 ```
 
-IDs na resposta são strings opacas do banco. `path` apresenta um caminho de evidência por fornecedor de risco. Critério de risco e formato final dos ciclos precisam de aprovação.
+Os IDs são strings opacas. `path` contém um caminho por fornecedor de risco. `cycles` contém caminhos fechados quando a DFS encontra ciclos. `POST /api/suppliers/:supplierId/risk-checks` retorna `{ data: { supplierId, findings, cycles } }` com achados consultivos.
 
 ### Revisar alerta
 
@@ -207,8 +230,8 @@ O efeito proposto marca o alerta como revisado, registra ator/justificativa e in
 
 - **R01:** a mudança de valor invalida o registro válido em `purchase_approvals` (proposta), atualiza compra e grava evento. Se duas aprovações concorrentes forem possíveis, uma restrição de unicidade parcial proposta mantém no máximo uma válida por compra.
 - **R02:** comparar IDs textuais no service, não confiar em lógica do cliente; evento e alerta persistidos antes da resposta de conflito. A rejeição HTTP não pode reverter a transação já confirmada.
-- **R03:** consultar criticidade proposta e histórico em `security_assessments` proposta; ausência/vencimento produz alerta e evidência consultivos.
-- **R04:** repository carrega relações de `supplier_dependencies` (atualmente `fornecedor_dependencias`); service monta grafo e executa DFS recursiva usando `Map`/`Set` em JavaScript; resposta contém caminho de evidência.
+- **R03:** no demo, identifica fornecedores críticos com avaliação ausente ou vencida e devolve achados consultivos.
+- **R04:** o serviço carrega as relações em memória e executa a DFS recursiva em JavaScript com `Map` e `Set`. A resposta contém caminhos e ciclos. A gravação dos achados R03/R04 em Alertas e Auditoria depende de estratégia de integração e atomicidade.
 - Os resultados persistidos usam `alerts`, `audit_events` e `evidence` (atualmente `alertas`, `eventos_auditoria` e `evidencias`); preservar o trigger append-only ao mapear para `audit_events`. FKs/campos polimórficos são tratados segundo o modelo conciliado.
 - Operações multi-tabela são atômicas no limite do caso de uso. Escolher RPC PostgreSQL/Supabase ou conexão PostgreSQL com transação explícita; chamadas Supabase independentes não devem ser tratadas como uma transação única.
 - O banco continua fonte de verdade. A lista ligada e fila FIFO são estruturas próprias em memória, reidratadas de dados persistidos em ordenação aprovada. Alterar projeções após confirmação da gravação.

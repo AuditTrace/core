@@ -75,6 +75,8 @@ Um fluxo simples pode usar menos camadas. Não criar cinco arquivos por feature 
 
 ### App Shell do frontend
 
+As rotas públicas `/` e `/acesso` usam `features/public-site`, com layout e estilos próprios. O fluxo de acesso confirma um ator da lista local na store de identidade, compartilhada com o header operacional. A store mantém somente o identificador escolhido no `localStorage` e usa o ator padrão se a preferência salva for inválida ou indisponível. O acesso direto às rotas operacionais continua disponível.
+
 `app/layouts/SharedLayout` reúne o header global, a navegação lateral e a área de conteúdo com breadcrumbs e `Outlet`. Desktop e `Sheet` mobile renderizam os mesmos grupos e links de `navigation.js`. A preferência de largura no desktop usa a chave existente no `localStorage`. A abertura do `Sheet` é estado local e independe dessa preferência.
 
 O menu de identidade continua usando a store de atores simulados, e o popover de notificações lê os resumos demonstrativos existentes. O layout mantém esses controles no header e as páginas sob suas rotas atuais. `shared/components/TraceMascot` centraliza as cinco variantes SVG e é usado no popover e na página 404. Cada tela fornece o texto, a navegação e o contexto de acessibilidade. A biblioteca e os usos estão na [especificação de interface](./ui-specification.md#trace).
@@ -91,6 +93,28 @@ O menu de identidade continua usando a store de atores simulados, e o popover de
 - `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` são carregados pelo Node a partir do `.env` local do backend quando existente. A chave de service role nunca usa prefixo `VITE_` e não pode ser devolvida em respostas ou logs.
 - O cliente HTTP frontend usa `fetch`, `/api` por padrão e pode receber uma URL pública alternativa por `VITE_API_BASE_URL`. Ele normaliza `{ data }` e `{ error }`; essa variável não deve conter credenciais.
 - Respostas Express seguem `{ data }` e erros `{ error: { code, message, details? } }`. Erros inesperados são apresentados como `INTERNAL_ERROR`, sem detalhes internos. Rotas inexistentes e JSON inválido usam o mesmo envelope.
+
+### Demonstração integrada
+
+Na base exclusiva da apresentação, `--demo` inicializa antes de `listen` 12 compras, 8 fornecedores, 7 avaliações, 9 dependências e 3 alertas. A composição verifica os quatro serviços completos antes de montar rotas; não utiliza serviços do modo padrão como fallback. Os serviços compartilham instâncias em memória, e reiniciar o backend recria os registros iniciais sem tocar o Supabase remoto. O instante inicial referencia as datas dos cenários, enquanto o relógio operacional de Fornecedores avança durante a sessão. Auditoria registra, por sua interface pública, evidências ligadas aos IDs reais dos três alertas e respectivos eventos.
+
+Na leitura da API demonstrativa de Alertas, `evidenceIds` e `evidenceAvailable` são projetados dos registros públicos de Auditoria. A projeção não grava no repository de Alertas, não altera a fila FIFO e não é usada no modo padrão.
+
+`npm run dev:backend:demo` ativa a composição em memória da API oficial em `127.0.0.1:3000`. Cada processo começa com a base exclusiva descrita acima; reiniciar restaura esse estado. No modo padrão (`npm run dev:backend`), Auditoria usa o repository Supabase e Fornecedores e Políticas continuam usando a composição em memória da PR #38. O cabeçalho `X-AuditTrace-Persistence: memory-demo` identifica a API no modo demo e as rotas de Fornecedores e Políticas em memória no modo padrão.
+
+Compras e a Central de Alertas usam o mesmo serviço de Alertas, repository em memória e fila FIFO. O serviço de Auditoria e sua cadeia global são compartilhados entre Compras, revisão de alertas e consultas da API. A composição local serializa as chamadas desses módulos. Compras prepara suas alterações e o novo alerta é gravado numa cópia privada do repository. Após a gravação da auditoria, a composição confirma a compra, publica o repository e enfileira o alerta. Uma falha na gravação do alerta ou da auditoria descarta as alterações preparadas. Copiar os alertas existentes em cada criação custa `O(n + E)` em tempo e espaço para `n` alertas e `E` vínculos de evidência. A coordenação se limita ao processo demonstrativo. A estratégia de transação PostgreSQL continua pendente.
+
+Compras consulta o mesmo serviço de Fornecedores que atende o catálogo e a consulta de Políticas. A exclusão de fornecedor verifica os pedidos do repository de Compras. A criação da compra e a exclusão do fornecedor passam pela mesma fila de execução no demo. As consultas internas acessam as dependências sem adquirir a fila novamente.
+
+As evidências dos casos R01/R02 aparecem em `evidenceData` no detalhe dos eventos da API. A evidência demonstrativa R01 inclui o ID da aprovação invalidada e os valores anterior e novo em centavos. O serviço de Auditoria mantém o repository de evidências em memória na composição, mas o contrato HTTP disponível consulta apenas eventos e suas evidências incorporadas.
+
+Compras e Alertas verificam a existência dos atores no mesmo diretório demonstrativo. O diretório reaproveita os IDs `USR-001` a `USR-003` do App Shell e acrescenta `USR-004` para a simulação R02. Compras seleciona o ator em seu próprio formulário. Alertas envia a identidade do App Shell. O seed v2 tem outro conjunto de usuários, independente dos atores da demonstração.
+
+O catálogo de Fornecedores, as avaliações e a análise R03/R04 reutilizam a implementação da PR #38. R03 e R04 devolvem achados consultivos. Integrá-los a Alertas e Auditoria depende de uma estratégia compartilhada de persistência e atomicidade. Os estados de compras e aprovações coincidem com o schema v2. A persistência de Compras ainda precisa de repositories, conversão para `numeric(12,2)`, IDs com FKs válidas e alinhamento sobre valor zero, aceito pelo schema. Para Alertas, a integração depende do alinhamento de estados e decisões, do vínculo de evidências e da reidratação FIFO por `queue_position`. O Dashboard e as notificações do App Shell ainda exibem fixtures.
+
+A integração da composição e dos testes HTTP pertence à frente de arquitetura e integração de Victória Maciel. O Codex auxiliou na análise dos contratos, na composição demonstrativa e nas verificações locais, reutilizando as implementações de Compras, Alertas e Auditoria da equipe. Também auxiliou na correção da confirmação parcial e nos testes HTTP com falha controlada nos repositories em memória. A revisão independente continua sendo uma etapa da equipe.
+
+Na consolidação com a PR #38, a contribuição de Victória Maciel na frente de integração incluiu a ligação de Compras ao catálogo de Fornecedores e a proteção contra a exclusão de fornecedores vinculados. O Codex auxiliou na composição, na revisão dos contratos e na validação dos achados consultivos. Também auxiliou a converter o ensaio HTTP de exclusão concorrente em teste versionado. A suíte cobre as duas ordens entre criação de compra e exclusão de fornecedor. A implementação de Fornecedores e da DFS é de Eliana, com continuidade e integração de Julia Neves registradas na PR #38 e no Manual Técnico.
 
 ## Regras de negócio
 
@@ -134,7 +158,7 @@ Cada frente pode desenvolver contra mocks que respeitem essas interfaces. Integr
 2. Aprovar tabelas propostas `purchase_approvals` e `security_assessments`, seus campos, estados e cardinalidade do histórico.
 3. Definir estados permitidos existentes/propostos para compras, revisão de fornecedor, alerta, severidade e aprovação, compatíveis com seed e UI.
 4. Definir tipo/direção de `fornecedor_dependencias`, condição de risco R04 e caminho quando houver mais de uma evidência.
-5. Definir cadeia de auditoria global ou por entidade/compra, ordenação FIFO após reinício e coordenação de gravações concorrentes.
+5. Confirmar com a equipe a cadeia global definida no schema v2 da PR #13 (ainda não integrada a `develop`), a ordenação FIFO após reinício e a coordenação de gravações concorrentes. A feature de Auditoria segue provisoriamente a raiz global única do schema.
 6. Escolher transação por RPC Supabase ou conexão PostgreSQL explícita e política de permissões correspondente.
 7. Escolher como o backend carrega variáveis server-only em desenvolvimento; os templates de ambiente não carregam valores por si mesmos.
 8. Definir deduplicação/gatilhos de alertas, evidências canônicas (incluindo a tabela existente `evidencias`) e estados de revisão.
