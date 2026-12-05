@@ -45,6 +45,8 @@ As entradas marcadas como `{ filters }`, `reason?` ou `justification?` têm camp
 
 Na implementação demonstrativa de Fornecedores, todas as operações públicas do service retornam `Promise`, inclusive cadastro, edição, exclusão, avaliações, dependências, análise e verificações R03/R04. A única exceção é o algoritmo puro `findRiskPaths`, que permanece síncrono. As mutações são serializadas por instância do service; essa proteção não equivale a transação entre processos ou persistência Supabase. A API principal monta uma única instância em memória sob `/api/suppliers` e `/api/policies`, identificada pelo cabeçalho `X-AuditTrace-Persistence: memory-demo`. Erros esperados seguem `VALIDATION_ERROR` (400), `NOT_FOUND` (404) e `CONFLICT` (409); erros inesperados usam o handler HTTP compartilhado.
 
+No demo integrado, Compras consulta essa mesma instância. O adaptador converte a assinatura `getSupplier(id)` de Compras em `getSupplier({ supplierId })` e devolve `null` apenas para `NOT_FOUND`, preservando o erro `SUPPLIER_NOT_FOUND` do cadastro. A exclusão recebe `hasPurchaseForSupplier` para consultar o repository de Compras. A fila compartilhada cobre as operações chamadas pelos routers. As consultas internas usam diretamente as dependências para evitar reentrada na fila.
+
 ### Alertas, fila e revisão (`alerts`)
 
 | Função                                                         | Parâmetros e retorno                                                                                                                                | Erros, efeitos e dependências                                                                                                                                                                                                                     |
@@ -99,7 +101,7 @@ O controller chama `changePurchaseAmount`. A feature `purchases` verifica o esta
 
 ### R03/R04 — verificação de fornecedor
 
-`runSupplierRiskChecks` obtém os dados do repository demonstrativo e calcula achados com R03/R04. Nesta entrega não grava alertas nem auditoria: os módulos e a persistência ainda não existem no backend. R03 usa criticidade `critical` e avaliação ausente/vencida. R04 considera como risco dependências `medium`, `high` ou `unassessed`; arestas são dirigidas do fornecedor que depende para o fornecedor relacionado. A avaliação usa cinco critérios booleanos; `score` é a porcentagem atendida, com faixas `low` (80–100), `medium` (50–79) e `high` (<50). Essas escolhas são explícitas para a demonstração e precisam ser validadas antes de migração para banco compartilhado.
+`runSupplierRiskChecks` obtém os dados do repository demonstrativo e devolve achados R03/R04. A integração desses achados com Alertas e Auditoria depende da definição de uma estratégia transacional. R03 usa criticidade `critical` e avaliação ausente/vencida. R04 considera como risco dependências `medium`, `high` ou `unassessed`; arestas são dirigidas do fornecedor que depende para o fornecedor relacionado. A avaliação usa cinco critérios booleanos; `score` é a porcentagem atendida, com faixas `low` (80–100), `medium` (50–79) e `high` (<50). Essas escolhas são explícitas para a demonstração e precisam ser validadas antes de migração para banco compartilhado.
 
 ### Revisão de alerta
 

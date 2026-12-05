@@ -1,11 +1,17 @@
 import express from 'express'
 import { getSupabaseClient } from './config/supabase.js'
+import { createDemoServices } from './demoServices.js'
+import {
+  createAlertController,
+  createAlertRoutes,
+} from './features/alerts/index.js'
 import {
   createAuditRouter,
   createAuditService,
   createSupabaseAuditRepository,
   createSupabaseEvidenceRepository,
 } from './features/audit/index.js'
+import { createPurchasesRouter } from './features/purchases/index.js'
 import {
   createSupplierRepository,
   createSupplierRoutes,
@@ -28,37 +34,65 @@ function createDefaultAuditService() {
   })
 }
 
+function markMemoryDemo(_request, response, next) {
+  response.setHeader('X-AuditTrace-Persistence', 'memory-demo')
+  next()
+}
+
 function createApp({
-  auditService = createDefaultAuditService(),
+  demo = false,
+  auditService,
+  demoDependencies,
   supplierService,
 } = {}) {
+  if (demo && (auditService || supplierService)) {
+    throw new TypeError(
+      'The integrated demo uses its own in-memory audit and supplier services.',
+    )
+  }
+
   const app = express()
+  const demoServices = demo ? createDemoServices(demoDependencies) : null
   const resolvedSupplierService =
-    supplierService ?? createSupplierService(createSupplierRepository())
+    demoServices?.supplierService ??
+    supplierService ??
+    createSupplierService(createSupplierRepository())
+
+  if (demoServices) {
+    app.use('/api', markMemoryDemo)
+  } else if (!supplierService) {
+    app.use(['/api/suppliers', '/api/policies'], markMemoryDemo)
+  }
 
   app.use(express.json())
 
   app.get('/api/health', (_request, response) => {
     sendSuccess(response, {
       status: 'ok',
-      message: 'AuditTrace API is operational',
+      message: demo
+        ? 'AuditTrace demo API is operational (in-memory data)'
+        : 'AuditTrace API is operational',
     })
   })
 
-  app.use('/api/audit-events', createAuditRouter({ auditService }))
+  if (demoServices) {
+    const { purchaseService, alertsService } = demoServices
+    const alertController = createAlertController({ alertsService })
+    app.use('/api/purchases', createPurchasesRouter(purchaseService))
+    app.use('/api/alerts', createAlertRoutes({ alertController }))
+  }
+
   app.use(
-    '/api',
-    (request, response, next) => {
-      if (
-        !supplierService &&
-        (request.path === '/policies' || request.path.startsWith('/suppliers'))
-      ) {
-        response.setHeader('X-AuditTrace-Persistence', 'memory-demo')
-      }
-      next()
-    },
-    createSupplierRoutes(resolvedSupplierService),
+    '/api/audit-events',
+    createAuditRouter({
+      auditService:
+        demoServices?.auditService ??
+        auditService ??
+        createDefaultAuditService(),
+    }),
   )
+
+  app.use('/api', createSupplierRoutes(resolvedSupplierService))
   app.use(apiNotFoundHandler)
   app.use(apiErrorHandler)
 

@@ -4,15 +4,15 @@
 
 `createPurchaseService` aceita `getSupplier(supplierId)` injetado na composição. Quando presente, o cadastro consulta a fonte oficial de Fornecedores no backend e rejeita um ID inexistente com `SUPPLIER_NOT_FOUND`/HTTP 404 antes de gravar a compra. A prévia isolada mantém essa dependência ausente explicitamente; a composição integrada temporária injeta a mesma carteira em memória usada pela página de Fornecedores. O teste HTTP integrado confirmou cadastro vinculado, alteração de nome, bloqueio de exclusão vinculada, R01 e R02. Esses resultados não demonstram persistência Supabase ou transações de banco.
 
-O formulário aceita ID manual apenas quando o catálogo responde 404 na prévia isolada explicitamente configurada (`VITE_PURCHASES_ISOLATED_DEMO=true` ou o servidor local dedicado em `127.0.0.1:5174`). Na prévia integrada a ausência da rota é erro e bloqueia o cadastro. A identificação pela porta existe para preservar o processo demonstrativo antigo e seus dados em memória sem reiniciá-lo; deve ser retirada após a substituição definitiva desse servidor.
+O formulário aceita ID manual apenas quando o catálogo responde 404 na prévia isolada com `VITE_PURCHASES_ISOLATED_DEMO=true`. O servidor local dedicado em `127.0.0.1:5174` já fornece essa configuração em `preview.server.js`. Na demonstração integrada a ausência da rota é erro e bloqueia o cadastro.
 
-Esta intervenção foi assistida por Codex e pertence à Julia. Não altera a autoria da implementação original de Fornecedores da Eliana. A montagem na API principal, a equivalência de estados do schema e o mecanismo transacional definitivo permanecem decisões coletivas.
+Esta intervenção foi assistida por Codex e pertence à Julia. A implementação original de Fornecedores é da Eliana. A equivalência de estados do schema e o mecanismo transacional definitivo permanecem decisões coletivas.
 
 Esta feature implementa cadastro, consulta e listagem, aprovação, edição de valor,
-R01 e R02 em JavaScript. O servidor de demonstração é
+R01 e R02 em JavaScript. O servidor de demonstração isolada é
 `node apps/backend/src/features/purchases/demo.server.js`, na porta 3000.
-O servidor principal ainda não monta estas rotas; a composição com as features
-de alertas/auditoria e a persistência real exige alinhamento com suas responsáveis.
+`npm run dev:backend:demo` monta Compras na API demonstrativa integrada, junto
+com Fornecedores, Alertas, Auditoria e Políticas.
 
 ## Estado existente
 
@@ -56,8 +56,8 @@ dados apenas durante o processo Node. Reiniciar o servidor apaga os dados. O
 mock de transação prepara alterações e as confirma ao final do callback, mas
 **não é uma transação PostgreSQL**. Não há fallback silencioso para ele:
 `demo.server.js` e `preview.server.js` o escolhem explicitamente. Com Vite, a
-página usa o servidor de API na porta 3000; a pré-visualização integrada serve
-a página e a API na porta 5174. A montagem no `app.js` principal segue pendente.
+página usa o servidor de API na porta 3000. A prévia isolada serve a página e
+encaminha sua API na porta 5174.
 
 IDs são strings opacas sensíveis a maiúsculas/minúsculas, sem espaços nas
 extremidades; a API os rejeita em vez de normalizar silenciosamente. O limite
@@ -99,15 +99,15 @@ duplo mantém a ação de autoaprovação **apenas para demonstrar R02**, não c
 recomendação de produto. O auditor pode consultar histórico, alertas e eventos
 relacionados às compras, sem ações de escrita.
 
-Compras consulta `GET /api/suppliers` pelo `apiClient` compartilhado, quando a
-rota da feature de Fornecedores estiver composta. A resposta `{ data: Supplier[] }`
+Compras consulta `GET /api/suppliers` pelo `apiClient` compartilhado na API
+demonstrativa integrada. A resposta `{ data: Supplier[] }`
 fornece nomes para tabela, detalhes, pesquisa e filtro; a seleção no cadastro
 preserva o ID original. A rota ainda não existe na API demonstrativa isolada:
 somente nesse caso (HTTP 404) permanece a entrada manual de ID, identificada
 como não validada, para preservar a prévia. Outras falhas de consulta impedem
 o cadastro e são mostradas; fornecedor ausente na lista é sinalizado, sem nome
-inventado. A verificação de existência no backend continua pendente da
-composição pública de Fornecedores. A tabela marca políticas não carregadas
+inventado. No modo integrado, o backend valida o ID na mesma instância que
+fornece o catálogo. A tabela marca políticas não carregadas
 como **Não disponível**; para a compra selecionada, utiliza apenas alertas
 efetivamente retornados pelo trace.
 Não importa os fornecedores fictícios ou eventos fabricados do HTML. A aba de
