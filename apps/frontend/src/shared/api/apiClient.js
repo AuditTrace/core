@@ -1,4 +1,5 @@
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api'
+const API_READ_TIMEOUT_MS = 8000
 
 class ApiError extends Error {
   constructor({ code, message, status = null, details }) {
@@ -34,14 +35,35 @@ function buildUrl(path, query) {
   return url
 }
 
-async function request(method, path, { query, body, signal, headers } = {}) {
+function checkCancellation(signal, deadline) {
+  if (!signal?.aborted) return
+  const timedOut = deadline?.aborted && signal.reason === deadline.reason
+  throw new ApiError({
+    code: timedOut ? 'REQUEST_TIMEOUT' : 'REQUEST_ABORTED',
+    message: timedOut
+      ? 'The API response timed out.'
+      : 'The request was canceled.',
+  })
+}
+
+async function request(
+  method,
+  path,
+  { query, body, signal, headers, timeoutMs } = {},
+) {
+  const deadline =
+    timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs)
+  const requestSignal =
+    signal && deadline
+      ? AbortSignal.any([signal, deadline])
+      : (signal ?? deadline)
   const requestHeaders = new Headers({ Accept: 'application/json' })
   if (headers) {
     new Headers(headers).forEach((value, name) =>
       requestHeaders.set(name, value),
     )
   }
-  const options = { method, headers: requestHeaders, signal }
+  const options = { method, headers: requestHeaders, signal: requestSignal }
 
   if (body !== undefined) {
     requestHeaders.set('Content-Type', 'application/json')
@@ -49,21 +71,18 @@ async function request(method, path, { query, body, signal, headers } = {}) {
   }
 
   let response
+  checkCancellation(requestSignal, deadline)
   try {
     response = await fetch(buildUrl(path, query), options)
   } catch {
-    if (signal?.aborted) {
-      throw new ApiError({
-        code: 'REQUEST_ABORTED',
-        message: 'The request was canceled.',
-      })
-    }
+    checkCancellation(requestSignal, deadline)
 
     throw new ApiError({
       code: 'NETWORK_ERROR',
       message: 'The API could not be reached.',
     })
   }
+  checkCancellation(requestSignal, deadline)
 
   if (response.status === 204) {
     return null
@@ -73,12 +92,7 @@ async function request(method, path, { query, body, signal, headers } = {}) {
   try {
     responseText = await response.text()
   } catch {
-    if (signal?.aborted) {
-      throw new ApiError({
-        code: 'REQUEST_ABORTED',
-        message: 'The request was canceled.',
-      })
-    }
+    checkCancellation(requestSignal, deadline)
 
     throw new ApiError({
       code: 'RESPONSE_READ_ERROR',
@@ -86,6 +100,7 @@ async function request(method, path, { query, body, signal, headers } = {}) {
       status: response.status,
     })
   }
+  checkCancellation(requestSignal, deadline)
   if (responseText.length === 0) {
     if (!response.ok) {
       throw new ApiError({
@@ -156,4 +171,4 @@ const apiClient = {
   delete: (path, options = {}) => request('DELETE', path, options),
 }
 
-export { ApiError, apiClient }
+export { API_READ_TIMEOUT_MS, ApiError, apiClient }

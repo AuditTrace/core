@@ -1,4 +1,9 @@
-import { ApiError, apiClient } from '@/shared/api/apiClient'
+import {
+  API_READ_TIMEOUT_MS,
+  ApiError,
+  apiClient,
+} from '@/shared/api/apiClient'
+import { isValidAlertListPayload } from '../utils/alertPresentation.js'
 
 /**
  * Valida que `alertId` é uma string não vazia antes de montar a URL da API.
@@ -63,7 +68,19 @@ export function fetchAlerts({ filters = {}, sort, signal } = {}) {
       sort: serializeSort(sort),
     },
     signal,
+    timeoutMs: API_READ_TIMEOUT_MS,
   })
+}
+
+export async function fetchOpenAlerts({ signal } = {}) {
+  const alerts = await fetchAlerts({ filters: { status: 'Open' }, signal })
+  if (!isValidAlertListPayload(alerts)) {
+    throw new ApiError({
+      code: 'UNEXPECTED_RESPONSE',
+      message: 'Invalid alerts list.',
+    })
+  }
+  return alerts
 }
 
 /**
@@ -73,7 +90,10 @@ export function fetchAlerts({ filters = {}, sort, signal } = {}) {
  * @returns {Promise<object>}
  */
 export function fetchNextAlert({ signal } = {}) {
-  return apiClient.get('/alerts/next', { signal })
+  return apiClient.get('/alerts/next', {
+    signal,
+    timeoutMs: API_READ_TIMEOUT_MS,
+  })
 }
 
 /**

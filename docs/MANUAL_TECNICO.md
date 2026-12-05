@@ -35,6 +35,14 @@ Estruturas e algoritmos acadêmicos devem funcionar em JavaScript puro, sem depe
 
 ---
 
+### Agregação do Dashboard integrado
+
+Considere `P` compras, `S` fornecedores, `C` códigos de política, `A` alertas, `T` eventos, `E` registros de `listEvidence` e `F ≤ S` fornecedores associados a alertas abertos. A projeção de Alertas agrupa evidências por `alertId` em um `Map` de `Set`s, com até `E` IDs distintos. A projeção e a agregação têm tempo esperado `O(P + S + C + A + T + E + F log F)` e espaço auxiliar `O(P + S + C + A + T + E)`, incluindo os índices e as coleções intermediárias. A ordenação de fornecedores responde pelo termo `F log F`. Cada janela de quatro registros recentes percorre a coleção com espaço constante para selecionar os itens.
+
+O volume lido inclui os registros completos retornados pelos módulos. As cópias de alertas no repository podem incluir referências declaradas `evidenceIds`, com custo proporcional ao volume dessas referências. A projeção substitui essas referências pela lista confirmada e materializa até `A` alertas com até `E` IDs de evidências. O resumo final materializa contagens por política, `F` fornecedores afetados e os recortes recentes, incluindo os IDs de evidências e os eventos relacionados nos alertas selecionados.
+
+A leitura integrada inclui o custo dos módulos. Em memória, Auditoria ordena os eventos no repository em `O(T log T)`, percorre a lista ligada e copia os registros. Fornecedores copia o catálogo, incluindo as dependências e os históricos, e ordena as avaliações de cada fornecedor em `O(h log h)` para seu histórico de tamanho `h`. O resumo aproveita a classificação retornada pelo serviço. As operações do Dashboard não executam DFS.
+
 ## 2. Entidades de referência e proposta de avaliação
 
 Os campos abaixo são exemplos acadêmicos para discussão, não um schema, interface HTTP ou contrato interno aprovado. Consulte `docs/data-model.md` para o schema existente e o modelo alvo proposto e `docs/module-contracts.md` para as funções públicas entre features.
@@ -104,6 +112,7 @@ Regras e efeitos permanecem nas features responsáveis. Não inferir que R03/R04
 | 03/12/2026   | Banco de dados (Supabase)             | Padronização em inglês `snake_case`, novas tabelas (`purchase_approvals`, `security_assessments`), constraints, FIFO, cadeia de auditoria e RLS restritiva | Ajustado                        | Validado contra `docs/data-model.md`, advisors de segurança do Supabase e decisões confirmadas pela equipe.     |
 | 04/12/2026   | Banco de dados (revisão)              | Migration 4 para `suppliers.review_status`, backfill condicional e conciliação da documentação do schema aplicado                                          | Ajustado                        | Aplicada no Supabase `audittrace` como `20261204132506`; consulta confirmou `DEFAULT 'pending'`.                |
 | 04/12/2026   | Dashboard / revisão independente      | Codex auxiliou na nova tentativa, na pluralização dos rótulos e no registro das pendências de integração.                                                  | Aplicado na cópia de trabalho   | Validação local em Chrome com falhas simuladas, preservação da aba e identidade, rótulos e teclado.             |
+| 05/12/2026   | Dashboard / integração demonstrativa  | Codex implementou a leitura coordenada, os indicadores, a consulta compartilhada com notificações e os testes.                                             | Aplicado na cópia de trabalho   | Suítes locais de domínio, HTTP e frontend executadas. A revisão independente pela equipe permanece pendente.    |
 | 04/12/2026   | Auditoria e rastreabilidade           | Implementação da lista ligada, serviço append-only, repositórios para `audit_events`/`evidence` e consulta HTTP do histórico.                              | Ajustado                        | Código e testes `console.assert` revisados localmente; integração remota não executada.                         |
 | 03/12/2026   | Compras (Julia)                       | Alternância local de atores demonstrativos, validação de capacidades e testes R01/R02                                                                      | Ajustado para mock da feature   | Testes locais de serviço e HTTP; revisão humana independente ainda pendente.                                    |
 | 04/12/2026   | Fornecedores — revisão da PR #38      | Codex auxiliou na composição HTTP, padronização de erros, serialização em memória, cliente compartilhado e testes de regressão.                            | Ajustado em cópia de trabalho   | Contratos e testes locais revisados; serialização não comprova transação Supabase nem substitui revisão humana. |
@@ -112,6 +121,10 @@ Regras e efeitos permanecem nas features responsáveis. Não inferir que R03/R04
 | _DD/MM/AAAA_ | _Ex.: Lista ligada_                   | _..._                                                                                                                                                      | _Aceito / Rejeitado / Ajustado_ | _Testado com `console.assert` e revisado em PR._                                                                |
 
 **Contribuição individual.** Victória Maciel implementou o Dashboard demonstrativo e os testes de agregação em `feat/dashboard`. Os ajustes desta revisão foram preparados com assistência do Codex.
+
+**Integração do Dashboard.** A entrega em `feat/dashboard-integration` pertence à frente de arquitetura, UI/UX e integração atribuída a Victória Maciel. O Codex preparou as alterações nesta cópia de trabalho. As contribuições dos módulos de domínio entram pelas interfaces já integradas na PR #42.
+
+Na correção pós-revisão, o Codex implementou a projeção comum de vínculos de evidência, a recuperação de consultas pendentes e o reaproveitamento da lista de Alertas no popover. As correções incluem testes automatizados de regressão.
 
 Na segunda rodada da PR #38, as correções propostas por Huann foram aceitas ou ajustadas conforme os contratos atuais. Não se adotou a alternativa de substituir transações reais por uma fila local de Promises; a fila protege apenas uma instância do service. A revisão humana final permanece pendente.
 

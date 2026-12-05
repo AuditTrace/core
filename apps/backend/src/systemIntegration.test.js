@@ -7,7 +7,10 @@ import {
   createAlertQueue,
   createInMemoryAlertRepository,
 } from './features/alerts/index.js'
-import { createInMemoryAuditRepository } from './features/audit/index.js'
+import {
+  createInMemoryAuditRepository,
+  createInMemoryEvidenceRepository,
+} from './features/audit/index.js'
 import { createSupplierRepository } from './features/suppliers/index.js'
 
 async function startApi(t, options, onRequest) {
@@ -143,6 +146,40 @@ test('R01, R02 and FIFO review share purchases, alerts and the audit chain', asy
   assert.deepEqual(await request('/alerts'), [r01, r02])
   assert.deepEqual(await request('/alerts?policyCode=R02'), [r02])
   assert.equal((await request('/alerts/next')).id, r01.id)
+  const beforeReview = await request('/dashboard/summary', 200, {
+    persistence: 'memory-demo',
+  })
+  assert.deepEqual(beforeReview.purchases, {
+    total: 2,
+    byStatus: { pending_approval: 1, approved: 1, rejected: 0 },
+    pendingAmountCents: '100',
+  })
+  assert.equal(beforeReview.alerts.open, 2)
+  assert.equal(beforeReview.alerts.openCritical, 1)
+  assert.deepEqual(
+    new Map(
+      beforeReview.recentOpenAlerts.map(({ id, relatedAuditEventIds }) => [
+        id,
+        relatedAuditEventIds,
+      ]),
+    ),
+    new Map([
+      [r01.id, [changed.auditEvent.id]],
+      [r02.id, [r02Event.id]],
+    ]),
+  )
+  assert.deepEqual(await request('/alerts?evidenceAvailable=true'), [])
+  for (const { evidence } of beforeReview.recentOccurrences) {
+    assert.deepEqual(evidence.evidenceIds, [])
+  }
+  for (const { evidenceCoverage } of beforeReview.alerts.byPolicy.slice(0, 2)) {
+    assert.deepEqual(evidenceCoverage, {
+      numerator: 0,
+      denominator: 1,
+      ratio: 0,
+    })
+  }
+  assert.equal((await request('/alerts/next')).id, r01.id)
   const unknownReviewer = await post(
     `/alerts/${r01.id}/reviews`,
     { actorId: 'USR-999', justification: 'Ator de teste inexistente.' },
@@ -177,6 +214,97 @@ test('R01, R02 and FIFO review share purchases, alerts and the audit chain', asy
   ])
   assert.deepEqual(await request(`/alerts/${r01.id}`), review.alert)
   assert.equal((await request('/alerts/next')).id, r02.id)
+  const afterReview = await request('/dashboard/summary')
+  assert.equal(afterReview.alerts.open, 1)
+  assert.deepEqual(
+    afterReview.recentOpenAlerts.map(({ id }) => id),
+    [r02.id],
+  )
+  assert.equal(
+    afterReview.recentOccurrences.find(({ id }) => id === r01.id).status,
+    'Reviewed',
+  )
+  assert.equal(afterReview.recentAuditEvents[0].id, review.auditEvent.id)
+  assert.deepEqual(afterReview.alerts.byPolicy[0].evidenceCoverage, {
+    numerator: 0,
+    denominator: 1,
+    ratio: 0,
+  })
+})
+
+test('Alertas e Dashboard derivam disponibilidade da mesma evidência vinculada', async (t) => {
+  const evidenceRepository = createInMemoryEvidenceRepository()
+  let evidenceUnavailable = false
+  const request = await startApi(t, {
+    demo: true,
+    demoDependencies: {
+      evidenceRepository: {
+        ...evidenceRepository,
+        findAll(filters) {
+          if (evidenceUnavailable) throw new Error('Evidence read failed.')
+          return evidenceRepository.findAll(filters)
+        },
+      },
+    },
+  })
+  const purchase = await request('/purchases', 201, {
+    method: 'POST',
+    body: { requesterId: 'USR-004', supplierId: 'SUP-001', amountCents: 200 },
+  })
+  const { details } = await request(
+    `/purchases/${purchase.id}/approvals`,
+    409,
+    {
+      method: 'POST',
+      body: { actorId: 'USR-004' },
+    },
+  )
+  const alertPath = `/alerts/${details.alertId}`
+  await evidenceRepository.save({
+    id: 'AUDIT-ONLY',
+    auditEventId: details.auditEventId,
+  })
+  assert.equal((await request(alertPath)).evidenceAvailable, false)
+  assert.deepEqual(await request('/alerts?evidenceAvailable=true'), [])
+
+  await evidenceRepository.save({
+    id: 'DIRECT-EVIDENCE',
+    alertId: details.alertId,
+    auditEventId: details.auditEventId,
+  })
+  const [confirmed] = await request('/alerts?evidenceAvailable=true')
+  assert.equal(confirmed.id, details.alertId)
+  assert.equal(confirmed.evidenceAvailable, true)
+  assert.deepEqual(confirmed.evidenceIds, ['DIRECT-EVIDENCE'])
+  assert.deepEqual(await request(alertPath), confirmed)
+  assert.deepEqual(await request('/alerts/next'), confirmed)
+  const data = await request('/dashboard/summary')
+  assert.deepEqual(
+    data.recentOpenAlerts[0].evidence.evidenceIds,
+    confirmed.evidenceIds,
+  )
+  assert.deepEqual(
+    data.alerts.byPolicy.find(({ code }) => code === 'R02').evidenceCoverage,
+    { numerator: 1, denominator: 1, ratio: 1 },
+  )
+
+  const reviewInput = {
+    method: 'POST',
+    body: { actorId: 'USR-001', justification: 'Documento conferido.' },
+  }
+  evidenceUnavailable = true
+  await request(`${alertPath}/reviews`, 500, reviewInput)
+  evidenceUnavailable = false
+  assert.deepEqual(await request('/alerts/next'), confirmed)
+  assert.deepEqual(
+    (await request('/audit-events')).map(({ id }) => id),
+    [details.auditEventId],
+  )
+
+  const review = await request(`${alertPath}/reviews`, 200, reviewInput)
+  assert.deepEqual(review.alert.evidenceIds, confirmed.evidenceIds)
+  assert.equal(review.alert.evidenceAvailable, true)
+  assert.deepEqual((await request('/dashboard/summary')).recentOpenAlerts, [])
 })
 
 test('purchases use the demo supplier catalog and protect referenced suppliers', async (t) => {
@@ -478,6 +606,15 @@ test('demo policies and supplier checks use the PR #38 catalog, assessment and D
   assert.equal(purchase.status, 'pending_approval')
   assert.deepEqual(await request('/alerts'), [])
   assert.deepEqual(await request('/audit-events'), [])
+  const summary = await request('/dashboard/summary')
+  assert.equal(summary.alerts.total, 0)
+  assert.deepEqual(summary.recentOccurrences, [])
+  assert.ok(
+    summary.alerts.byPolicy.every(
+      ({ total, evidenceCoverage }) =>
+        total === 0 && evidenceCoverage.ratio === null,
+    ),
+  )
 })
 
 for (const policyCode of ['R01', 'R02']) {
@@ -641,6 +778,10 @@ test('the demo starts empty per app instance and requires explicit selection', a
   assert.equal((await otherDemo('/alerts/next', 404)).code, 'NOT_FOUND')
   assert.equal((await normalApi('/purchases', 404)).code, 'NOT_FOUND')
   assert.equal((await normalApi('/alerts', 404)).code, 'NOT_FOUND')
+  assert.equal(
+    (await normalApi('/dashboard/summary', 503, { persistence: null })).code,
+    'DASHBOARD_UNAVAILABLE',
+  )
   assert.ok(
     (await normalApi('/suppliers', 200, { persistence: 'memory-demo' })).length,
   )
@@ -651,4 +792,95 @@ test('the demo starts empty per app instance and requires explicit selection', a
     (await normalApi('/health', 200, { persistence: null })).message,
     'AuditTrace API is operational',
   )
+})
+
+test(
+  'dashboard waits for concurrent approval invalidation before reading the full snapshot',
+  { timeout: 5000 },
+  async (t) => {
+    const auditRepository = createInMemoryAuditRepository()
+    const auditWrite = Promise.withResolvers()
+    const resumeWrite = Promise.withResolvers()
+    const summaryArrived = Promise.withResolvers()
+    let readWhileWriting = false
+    let writing = false
+    const request = await startApi(
+      t,
+      {
+        demo: true,
+        demoDependencies: {
+          auditRepository: {
+            ...auditRepository,
+            async save(event) {
+              writing = true
+              auditWrite.resolve()
+              await resumeWrite.promise
+              writing = false
+              return auditRepository.save(event)
+            },
+            findAll(filters) {
+              if (writing) readWhileWriting = true
+              return auditRepository.findAll(filters)
+            },
+          },
+        },
+      },
+      ({ url }) => {
+        if (url === '/api/dashboard/summary') summaryArrived.resolve()
+      },
+    )
+    const purchase = await request('/purchases', 201, {
+      method: 'POST',
+      body: { requesterId: 'USR-002', supplierId: 'SUP-001', amountCents: 100 },
+    })
+    const path = `/purchases/${purchase.id}`
+    await request(`${path}/approvals`, 201, {
+      method: 'POST',
+      body: { actorId: 'USR-003' },
+    })
+    const edit = request(path, 200, {
+      method: 'PATCH',
+      body: { actorId: 'USR-002', amountCents: 201 },
+    })
+    let snapshot
+    try {
+      await Promise.race([auditWrite.promise, edit])
+      snapshot = request('/dashboard/summary')
+      await Promise.race([summaryArrived.promise, snapshot])
+      await setImmediate()
+      assert.equal(readWhileWriting, false)
+    } finally {
+      resumeWrite.resolve()
+    }
+    const [changed, summary] = await Promise.all([edit, snapshot])
+    assert.equal(summary.purchases.byStatus.pending_approval, 1)
+    assert.equal(summary.purchases.pendingAmountCents, '201')
+    assert.equal(summary.recentOpenAlerts[0].id, changed.alert.id)
+    assert.equal(summary.recentAuditEvents[0].id, changed.auditEvent.id)
+  },
+)
+
+test('failed dashboard reads return an API error and allow a later refresh', async (t) => {
+  const repository = createSupplierRepository([])
+  let failRead = true
+  const request = await startApi(t, {
+    demo: true,
+    demoDependencies: {
+      supplierRepository: {
+        ...repository,
+        listSuppliers() {
+          if (failRead) {
+            failRead = false
+            throw new Error('private repository failure')
+          }
+          return repository.listSuppliers()
+        },
+      },
+    },
+  })
+  assert.deepEqual(await request('/dashboard/summary', 500), {
+    code: 'INTERNAL_ERROR',
+    message: 'Internal server error.',
+  })
+  assert.equal((await request('/dashboard/summary')).suppliers.total, 0)
 })

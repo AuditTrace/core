@@ -174,6 +174,17 @@ function compareTimestamps(aValue, bValue, direction = 'asc') {
   return direction === 'desc' ? timeB - timeA : timeA - timeB
 }
 
+export function selectRecentOpenAlerts(alerts) {
+  return alerts
+    .filter(({ status }) => status === 'Open')
+    .sort(
+      (a, b) =>
+        compareTimestamps(a.createdAt, b.createdAt, 'desc') ||
+        a.id.localeCompare(b.id, 'en'),
+    )
+    .slice(0, 4)
+}
+
 export function formatAlertDate(isoString) {
   const timestamp = parseTimestamp(isoString)
   if (timestamp === null) {

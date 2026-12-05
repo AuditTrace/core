@@ -11,6 +11,7 @@ import {
   createSupabaseAuditRepository,
   createSupabaseEvidenceRepository,
 } from './features/audit/index.js'
+import { createDashboardRouter } from './features/dashboard/index.js'
 import { createPurchasesRouter } from './features/purchases/index.js'
 import {
   createSupplierRepository,
@@ -92,6 +93,10 @@ function createApp({
     }),
   )
 
+  app.use(
+    '/api/dashboard',
+    createDashboardRouter(demoServices?.dashboardService),
+  )
   app.use('/api', createSupplierRoutes(resolvedSupplierService))
   app.use(apiNotFoundHandler)
   app.use(apiErrorHandler)

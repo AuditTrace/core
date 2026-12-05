@@ -1,21 +1,22 @@
 import { useState } from 'react'
+import { getSeverityLabel } from '@/features/alerts/utils/alertPresentation'
 import { EmptyState } from '@/shared/components/EmptyState'
 import { cn } from '@/lib/utils'
 
 const severityStyles = {
-  Baixo: {
+  low: {
     stroke: 'stroke-data-low',
     dot: 'bg-data-low',
   },
-  Moderado: {
+  medium: {
     stroke: 'stroke-data-moderate',
     dot: 'bg-data-moderate',
   },
-  Alto: {
+  high: {
     stroke: 'stroke-data-high',
     dot: 'bg-data-high',
   },
-  Crítico: {
+  critical: {
     stroke: 'stroke-data-critical',
     dot: 'bg-data-critical',
   },
@@ -64,7 +65,7 @@ function SeverityDonut({ data, total }) {
   const openAlertsLabel = total === 1 ? 'alerta aberto' : 'alertas abertos'
   const description = data
     .map(({ severity, count }) => {
-      const label = severity.toLocaleLowerCase('pt-BR')
+      const label = getSeverityLabel(severity).toLocaleLowerCase('pt-BR')
       return `${formatAlertCount(count)} ${label}${count === 1 ? '' : 's'}`
     })
     .join(', ')
@@ -121,7 +122,7 @@ function SeverityDonut({ data, total }) {
           {activeSegment ? (
             <>
               <span className="text-xs font-medium text-text-secondary">
-                {activeSegment.severity}
+                {getSeverityLabel(activeSegment.severity)}
               </span>
               <span className="text-[11px] text-text-secondary">
                 {formatPercentage(activeSegment.percentage)}{' '}
@@ -147,7 +148,7 @@ function SeverityDonut({ data, total }) {
             <li key={severity}>
               <button
                 type="button"
-                aria-label={`${severity}: ${formatAlertCount(count)}, ${percent}. ${selectedSeverity === severity ? 'Desmarcar' : 'Selecionar'} categoria.`}
+                aria-label={`${getSeverityLabel(severity)}: ${formatAlertCount(count)}, ${percent}. ${selectedSeverity === severity ? 'Desmarcar' : 'Selecionar'} categoria.`}
                 aria-pressed={selectedSeverity === severity}
                 onMouseEnter={() => setHoveredSeverity(severity)}
                 onMouseLeave={() => setHoveredSeverity(null)}
@@ -172,7 +173,9 @@ function SeverityDonut({ data, total }) {
                       isActive && 'scale-125',
                     )}
                   />
-                  <span className="text-text-secondary">{severity}</span>
+                  <span className="text-text-secondary">
+                    {getSeverityLabel(severity)}
+                  </span>
                 </span>
                 <span className="flex items-baseline gap-2">
                   <span className="font-semibold tabular-nums text-text-primary">

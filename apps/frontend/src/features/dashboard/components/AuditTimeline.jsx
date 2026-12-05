@@ -1,41 +1,47 @@
 import {
   ClipboardList,
   FilePenLine,
-  GitBranch,
   ScrollText,
   ShoppingCart,
 } from 'lucide-react'
+import { Link } from 'react-router'
+import { formatAlertDate } from '@/features/alerts/utils/alertPresentation'
 import { demoActors } from '@/shared/mocks/demoActors'
 import { EmptyState } from '@/shared/components/EmptyState'
 
-function AuditEventIcon({ title }) {
-  const props = {
-    'aria-hidden': true,
-    className: 'size-3.5',
-    strokeWidth: 1.8,
-  }
-
-  if (title.includes('dependência')) return <GitBranch {...props} />
-  if (title.includes('aprovação')) return <ClipboardList {...props} />
-  if (title.includes('valor')) return <FilePenLine {...props} />
-  if (title.includes('Pedido')) return <ShoppingCart {...props} />
-  return <ScrollText {...props} />
+const iconProps = {
+  'aria-hidden': true,
+  className: 'size-3.5',
+  strokeWidth: 1.8,
 }
+const eventTypes = new Map([
+  [
+    'purchase_approval_invalidated',
+    { label: 'Aprovação invalidada', icon: <FilePenLine {...iconProps} /> },
+  ],
+  [
+    'self_approval_blocked',
+    {
+      label: 'Autoaprovação bloqueada',
+      icon: <ClipboardList {...iconProps} />,
+    },
+  ],
+  [
+    'purchase_rejected',
+    { label: 'Compra rejeitada', icon: <ShoppingCart {...iconProps} /> },
+  ],
+  [
+    'ALERT_REVIEWED',
+    { label: 'Alerta revisado', icon: <ClipboardList {...iconProps} /> },
+  ],
+])
 
-function getMarkerStyle(title) {
-  if (title.includes('aprovação')) {
-    return 'bg-informative-bg text-informative'
-  }
-  if (title.includes('Pedido')) return 'bg-risk-low-bg text-risk-low'
-  return 'bg-primary-soft text-primary'
-}
-
-function AuditTimeline({ events }) {
+function AuditTimeline({ events, linked }) {
   if (!events.length) {
     return (
       <EmptyState
         title="Nenhum evento recente"
-        description="Não há eventos neste recorte demonstrativo."
+        description="Os últimos eventos registrados aparecerão aqui."
         className="min-h-40 border-0 bg-transparent"
       />
     )
@@ -45,19 +51,29 @@ function AuditTimeline({ events }) {
     <ol className="relative space-y-0 before:absolute before:top-2 before:bottom-2 before:left-4 before:w-0.5 before:bg-primary/25">
       {events.map((event) => {
         const actor = demoActors.find(({ id }) => id === event.actorId)
-        const markerStyle = getMarkerStyle(event.title)
+        const { icon, label = event.eventType } =
+          eventTypes.get(event.eventType) ?? {}
 
         return (
           <li key={event.id} className="relative min-w-0 py-1 pl-12">
             <span
               aria-hidden="true"
-              className={`absolute top-2 left-0 z-10 grid size-8 place-items-center rounded-full ring-4 ring-surface ${markerStyle}`}
+              className="absolute top-2 left-0 z-10 grid size-8 place-items-center rounded-full bg-primary-soft text-primary ring-4 ring-surface"
             >
-              <AuditEventIcon title={event.title} />
+              {icon ?? <ScrollText {...iconProps} />}
             </span>
             <article className="min-w-0 rounded-lg px-2 py-1 transition-colors hover:bg-surface-alt/60 motion-reduce:transition-none">
               <h3 className="text-sm leading-snug font-semibold text-text-primary">
-                {event.title}
+                {linked ? (
+                  <Link
+                    className="rounded-sm hover:underline focus-visible:outline-2"
+                    to={`/auditoria?fonte=api&busca=${encodeURIComponent(event.id)}`}
+                  >
+                    {label}
+                  </Link>
+                ) : (
+                  label
+                )}
               </h3>
               <p className="mt-1 truncate text-xs text-text-secondary">
                 <span className="font-medium text-text-primary">
@@ -66,8 +82,15 @@ function AuditTimeline({ events }) {
                 · relacionado a {event.entityId}
               </p>
               <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs text-text-secondary">
-                {actor && <span>Por {actor.name}</span>}
-                <time className="tabular-nums">{event.time}</time>
+                {event.actorId && (
+                  <span>Por {actor?.name ?? event.actorId}</span>
+                )}
+                <time
+                  dateTime={event.createdAt ?? undefined}
+                  className="tabular-nums"
+                >
+                  {formatAlertDate(event.createdAt)}
+                </time>
               </div>
             </article>
           </li>

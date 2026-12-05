@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { useOutletContext, useSearchParams } from 'react-router'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -38,6 +38,7 @@ import { useIdentityStore } from '@/shared/stores/identityStore'
 import { AlertDetailSheet } from '../components/AlertDetailSheet'
 import { AlertReviewDialog } from '../components/AlertReviewDialog'
 import { DEMO_ALERTS } from '../mocks/demoAlerts'
+import { fetchAlerts, fetchNextAlert } from '../services/alertsApi'
 import {
   EVIDENCE_FILTER_OPTIONS,
   SEVERITY_LABELS,
@@ -54,7 +55,6 @@ import {
 } from '../utils/alertPresentation'
 
 const VALID_TABS = new Set(['fila', 'todos', 'revisados'])
-const FIFO_HEAD_TIMEOUT_MS = 8000
 const VALID_SEVERITIES = new Set(['all', ...Object.keys(SEVERITY_LABELS)])
 const VALID_POLICIES = new Set(['all', 'R01', 'R02', 'R03', 'R04'])
 const VALID_STATUSES = new Set(['all', ...Object.keys(STATUS_LABELS)])
@@ -69,6 +69,8 @@ function sanitizeParam(value, validSet, fallback) {
 
 function translateApiError(error, fallbackMessage) {
   switch (error?.code) {
+    case 'REQUEST_TIMEOUT':
+      return 'A API não respondeu a tempo. Tente consultar os alertas novamente.'
     case 'NETWORK_ERROR':
       return 'Não foi possível conectar ao servidor da API.'
     case 'NOT_FOUND':
@@ -91,6 +93,7 @@ function translateApiError(error, fallbackMessage) {
 
 function AlertsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const { reportAlertsQuery } = useOutletContext()
   const selectedActorId = useIdentityStore((state) => state.selectedActorId)
 
   const activeTab = sanitizeParam(searchParams.get('aba'), VALID_TABS, 'fila')
@@ -174,17 +177,11 @@ function AlertsPage() {
     nextHeadRequestIdRef.current += 1
     const currentHeadRequestId = nextHeadRequestIdRef.current
 
-    let timedOut = false
-    const timeoutId = setTimeout(() => {
-      timedOut = true
-      controller.abort()
-    }, FIFO_HEAD_TIMEOUT_MS)
-
     setHeadLoading(true)
     setHeadError('')
 
     try {
-      const nextHead = await apiClient.get('/alerts/next', {
+      const nextHead = await fetchNextAlert({
         signal: controller.signal,
       })
 
@@ -205,7 +202,7 @@ function AlertsPage() {
         return
       }
 
-      if (timedOut) {
+      if (nextError?.code === 'REQUEST_TIMEOUT') {
         setHeadError(
           'Tempo limite excedido ao consultar a cabeça da fila FIFO.',
         )
@@ -229,7 +226,6 @@ function AlertsPage() {
         ),
       )
     } finally {
-      clearTimeout(timeoutId)
       if (
         currentHeadRequestId === nextHeadRequestIdRef.current &&
         expectedModeVersion === modeVersionRef.current
@@ -242,7 +238,7 @@ function AlertsPage() {
   const fetchAlertsList = useCallback(
     async (requestId, modeVersion, signal, { silent = false } = {}) => {
       try {
-        const listData = await apiClient.get('/alerts', { signal })
+        const listData = await fetchAlerts({ signal })
 
         if (
           requestId !== listRequestIdRef.current ||
@@ -317,6 +313,26 @@ function AlertsPage() {
     fetchFifoHead(currentModeVersion)
   }, [fetchAlertsList, fetchFifoHead])
 
+  useEffect(() => () => reportAlertsQuery(null), [reportAlertsQuery])
+
+  useEffect(() => {
+    const status = loading ? 'loading' : errorMessage ? 'error' : 'success'
+    reportAlertsQuery({
+      source: isDemoMode ? 'fixture' : 'api',
+      status,
+      data: status === 'success' ? alerts : undefined,
+      errorMessage,
+      refresh: loadFromApi,
+    })
+  }, [
+    alerts,
+    errorMessage,
+    isDemoMode,
+    loadFromApi,
+    loading,
+    reportAlertsQuery,
+  ])
+
   useEffect(() => {
     const controller = new AbortController()
     listAbortRef.current = controller
@@ -326,8 +342,11 @@ function AlertsPage() {
     const currentListId = listRequestIdRef.current
     const currentModeVersion = modeVersionRef.current
 
-    fetchAlertsList(currentListId, currentModeVersion, controller.signal)
-    fetchFifoHead(currentModeVersion)
+    queueMicrotask(() => {
+      if (controller.signal.aborted) return
+      fetchAlertsList(currentListId, currentModeVersion, controller.signal)
+      fetchFifoHead(currentModeVersion)
+    })
 
     return () => {
       listAbortRef.current?.abort()

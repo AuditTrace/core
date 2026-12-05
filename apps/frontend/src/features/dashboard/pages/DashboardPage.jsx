@@ -1,20 +1,22 @@
-import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowRight,
   Bell,
   Building2,
-  CheckCheck,
   ClipboardCheck,
   FileSearch,
+  RefreshCw,
   ShieldCheck,
   ShoppingCart,
 } from 'lucide-react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useOutletContext, useSearchParams } from 'react-router'
+import {
+  formatAlertDate,
+  getSeverityLabel,
+  getSeverityTone,
+} from '@/features/alerts/utils/alertPresentation'
 import { AuditTimeline } from '@/features/dashboard/components/AuditTimeline'
 import { MetricCard } from '@/features/dashboard/components/MetricCard'
 import { SeverityDonut } from '@/features/dashboard/components/SeverityDonut'
-import { summarizeDashboard } from '@/features/dashboard/logic/dashboardSummary'
-import { getDashboardSummary } from '@/features/dashboard/services/dashboardService'
 import { demoActors } from '@/shared/mocks/demoActors'
 import { useIdentityStore } from '@/shared/stores/identityStore'
 import './dashboard.css'
@@ -38,10 +40,10 @@ import {
 
 const tabValues = new Set(['panorama', 'riscos'])
 const alertIconStyles = {
-  Baixo: 'bg-risk-low-bg text-risk-low',
-  Moderado: 'bg-risk-moderate-bg text-risk-moderate',
-  Alto: 'bg-risk-high-bg text-risk-high',
-  Crítico: 'bg-risk-critical-bg text-risk-critical',
+  low: 'bg-risk-low-bg text-risk-low',
+  medium: 'bg-risk-moderate-bg text-risk-moderate',
+  high: 'bg-risk-high-bg text-risk-high',
+  critical: 'bg-risk-critical-bg text-risk-critical',
 }
 
 function getShortcuts(role) {
@@ -59,7 +61,9 @@ function getShortcuts(role) {
       title: 'Acompanhe as aprovações',
       description:
         'Acesse compras para consultar os pedidos que aguardam aprovação.',
-      actions: [{ label: 'Ver aprovações pendentes', to: '/compras' }],
+      actions: [
+        { label: 'Ver aprovações pendentes', to: '/compras?aba=pendentes' },
+      ],
     }
   }
 
@@ -69,7 +73,7 @@ function getShortcuts(role) {
       'Consulte alertas recentes e eventos registrados na trilha de auditoria.',
     actions: [
       { label: 'Consultar alertas', to: '/alertas' },
-      { label: 'Abrir auditoria', to: '/auditoria' },
+      { label: 'Abrir auditoria', to: '/auditoria?fonte=api' },
     ],
   }
 }
@@ -82,13 +86,22 @@ function clearTabPointerFocus(event) {
   delete event.currentTarget.dataset.pointerFocus
 }
 
-function DashboardError({ onRetry }) {
+function DashboardError({ error, onRetry }) {
+  const messages = {
+    DASHBOARD_UNAVAILABLE:
+      'O resumo está disponível no modo demonstrativo integrado da API.',
+    REQUEST_TIMEOUT:
+      'A API não respondeu a tempo. Tente carregar os indicadores novamente.',
+  }
   return (
     <div role="alert">
       <EmptyState
         icon={FileSearch}
         title="Não foi possível carregar o panorama"
-        description="Tente carregar os dados do Dashboard novamente."
+        description={
+          messages[error?.code] ??
+          'Verifique se a API está disponível e tente novamente.'
+        }
         action={
           <Button type="button" variant="outline" onClick={onRetry}>
             Tentar novamente
@@ -99,12 +112,12 @@ function DashboardError({ onRetry }) {
   )
 }
 
-function AlertRow({ alert }) {
+function AlertRow({ alert, policyName, linked }) {
   const iconStyle =
     alertIconStyles[alert.severity] ?? 'bg-primary-soft text-primary'
 
-  return (
-    <article className="flex min-w-0 items-center gap-3 px-2 py-2.5">
+  const content = (
+    <>
       <span
         aria-hidden="true"
         className={`grid size-8 shrink-0 place-items-center rounded-lg ${iconStyle}`}
@@ -112,20 +125,33 @@ function AlertRow({ alert }) {
         <Bell className="size-4" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold text-text-primary">
+        <span className="block text-sm font-semibold text-text-primary">
           {alert.title}
         </span>
-        <span className="mt-1 block truncate text-xs text-text-secondary">
-          {alert.id} · {alert.ruleCode} {alert.ruleName} · {alert.entityId} ·{' '}
-          {alert.time}
+        <span className="mt-1 block text-xs break-words text-text-secondary">
+          {alert.id} · {alert.policyCode} {policyName} · {alert.subjectId} ·{' '}
+          <time dateTime={alert.createdAt ?? undefined}>
+            {formatAlertDate(alert.createdAt)}
+          </time>
         </span>
       </span>
       <RiskBadge
-        label={alert.severity}
-        tone={alert.severity}
+        label={getSeverityLabel(alert.severity)}
+        tone={getSeverityTone(alert.severity)}
         className="shrink-0"
       />
-    </article>
+    </>
+  )
+  const rowClass = 'flex min-w-0 items-center gap-3 px-2 py-2.5'
+  return linked ? (
+    <Link
+      className={`${rowClass} rounded-md hover:bg-canvas focus-visible:outline-2`}
+      to={`/alertas?aba=todos&busca=${encodeURIComponent(alert.id)}`}
+    >
+      {content}
+    </Link>
+  ) : (
+    <article className={rowClass}>{content}</article>
   )
 }
 
@@ -138,44 +164,13 @@ function DashboardPage() {
   const actor =
     demoActors.find(({ id }) => id === selectedActorId) ?? demoActors[0]
   const shortcuts = getShortcuts(actor.role)
-  const [dashboardRequest, setDashboardRequest] = useState({
-    status: 'loading',
-  })
-  const { status, data: dashboardData } = dashboardRequest
-  const summary = useMemo(
-    () => (dashboardData ? summarizeDashboard(dashboardData) : null),
-    [dashboardData],
+  const {
+    dashboard: { status, data: summary, error, refresh },
+  } = useOutletContext()
+  const linked = summary?.source === 'memory-demo'
+  const policyNames = new Map(
+    summary?.alerts.byPolicy.map(({ code, name }) => [code, name]),
   )
-
-  useEffect(() => {
-    if (status !== 'loading') return
-
-    let isCurrent = true
-
-    async function loadDashboard() {
-      try {
-        const data = await getDashboardSummary()
-        if (isCurrent) setDashboardRequest({ status: 'success', data })
-      } catch {
-        if (isCurrent) setDashboardRequest({ status: 'error' })
-      }
-    }
-
-    // Let Strict Mode clean up the first effect before starting the request.
-    queueMicrotask(() => {
-      if (isCurrent) loadDashboard()
-    })
-
-    return () => {
-      isCurrent = false
-    }
-  }, [status])
-
-  function handleRetry() {
-    setDashboardRequest((request) =>
-      request.status === 'error' ? { status: 'loading' } : request,
-    )
-  }
 
   function handleTabChange(value) {
     const nextSearchParams = new URLSearchParams(searchParams)
@@ -193,6 +188,12 @@ function DashboardPage() {
         title="Visão geral"
         description="Acompanhe compras, alertas e riscos da operação em um só lugar."
         eyebrow="AUDITTRACE · PROCUREMENT RISK & COMPLIANCE"
+        actions={
+          <Button type="button" variant="outline" onClick={refresh}>
+            <RefreshCw aria-hidden="true" />
+            {status === 'loading' ? 'Reiniciar consulta' : 'Atualizar dados'}
+          </Button>
+        }
       />
 
       <Tabs value={activeTab} onValueChange={handleTabChange}>
@@ -220,9 +221,9 @@ function DashboardPage() {
           </TabsTrigger>
         </TabsList>
 
-        <div className="pt-5">
+        <div className="pt-5" aria-busy={status === 'loading'}>
           {status === 'error' ? (
-            <DashboardError onRetry={handleRetry} />
+            <DashboardError error={error} onRetry={refresh} />
           ) : !summary ? (
             <div
               role="status"
@@ -238,7 +239,7 @@ function DashboardPage() {
                   />
                 ))}
               </div>
-              <span className="sr-only">Carregando dados demonstrativos.</span>
+              <span className="sr-only">Carregando indicadores.</span>
             </div>
           ) : (
             <>
@@ -281,29 +282,29 @@ function DashboardPage() {
                 >
                   <MetricCard
                     label="Compras"
-                    value={summary.purchaseCount}
-                    hint="Na base demonstrativa"
+                    value={summary.purchases.total}
+                    hint="Pedidos registrados"
                     icon={ShoppingCart}
                     to="/compras"
                   />
                   <MetricCard
                     label="Aprovações pendentes"
-                    value={summary.pendingApprovals}
+                    value={summary.purchases.byStatus.pending_approval}
                     hint="Pedidos aguardando aprovação"
                     icon={ClipboardCheck}
-                    to="/compras"
+                    to="/compras?aba=pendentes"
                   />
                   <MetricCard
                     label="Alertas abertos"
-                    value={summary.openAlerts.length}
+                    value={summary.alerts.open}
                     hint="Ocorrências em aberto"
                     icon={Bell}
-                    to="/alertas"
+                    to="/alertas?aba=todos&status=Open"
                   />
                   <MetricCard
                     label="Fornecedores críticos"
-                    value={summary.criticalSupplierCount}
-                    hint="Criticidade demonstrativa"
+                    value={summary.suppliers.critical}
+                    hint="Criticidade do cadastro"
                     icon={Building2}
                     to="/fornecedores"
                   />
@@ -361,16 +362,21 @@ function DashboardPage() {
                       </Button>
                     </CardHeader>
                     <CardContent>
-                      {summary.recentAlerts.length ? (
+                      {summary.recentOpenAlerts.length ? (
                         <div className="divide-y">
-                          {summary.recentAlerts.map((alert) => (
-                            <AlertRow key={alert.id} alert={alert} />
+                          {summary.recentOpenAlerts.map((alert) => (
+                            <AlertRow
+                              key={alert.id}
+                              alert={alert}
+                              policyName={policyNames.get(alert.policyCode)}
+                              linked={linked}
+                            />
                           ))}
                         </div>
                       ) : (
                         <EmptyState
                           title="Nenhum alerta aberto"
-                          description="Não há ocorrências abertas nesta base demonstrativa."
+                          description="As ocorrências em aberto aparecerão aqui."
                           className="min-h-40 border-0 bg-transparent"
                         />
                       )}
@@ -384,7 +390,7 @@ function DashboardPage() {
                           Timeline de auditoria
                         </CardTitle>
                         <CardDescription className="mt-1">
-                          Resumo da trilha de auditoria demonstrativa
+                          Eventos mais recentes da trilha de auditoria
                         </CardDescription>
                       </div>
                       <Button
@@ -393,20 +399,19 @@ function DashboardPage() {
                         size="sm"
                         className="shrink-0 self-start"
                       >
-                        <Link to="/auditoria">
+                        <Link to="/auditoria?fonte=api">
                           Ver trilha <ArrowRight aria-hidden="true" />
                         </Link>
                       </Button>
                     </CardHeader>
                     <CardContent>
-                      <AuditTimeline events={summary.recentAuditEvents} />
+                      <AuditTimeline
+                        events={summary.recentAuditEvents}
+                        linked={linked}
+                      />
                     </CardContent>
                   </Card>
                 </div>
-
-                <p className="text-right text-xs text-text-secondary">
-                  Dados demonstrativos · sem integração com a API
-                </p>
               </TabsContent>
 
               <TabsContent
@@ -425,8 +430,11 @@ function DashboardPage() {
                     </CardHeader>
                     <CardContent>
                       <SeverityDonut
-                        data={summary.severityCounts}
-                        total={summary.openAlerts.length}
+                        data={Object.keys(alertIconStyles).map((severity) => ({
+                          severity,
+                          count: summary.alerts.bySeverity[severity].open,
+                        }))}
+                        total={summary.alerts.open}
                       />
                     </CardContent>
                   </Card>
@@ -441,7 +449,10 @@ function DashboardPage() {
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-1">
-                      {summary.ruleCounts.map((rule) => (
+                      {summary.alerts.byPolicy.length === 0 && (
+                        <EmptyState title="Nenhuma política disponível" />
+                      )}
+                      {summary.alerts.byPolicy.map((rule) => (
                         <div
                           key={rule.code}
                           className="flex min-h-14 items-center gap-3 rounded-lg border-b px-2 py-2.5 last:border-0"
@@ -454,9 +465,9 @@ function DashboardPage() {
                           </span>
                           <span className="flex shrink-0 items-center gap-1.5 text-xs text-text-secondary">
                             <span className="font-semibold tabular-nums text-text-primary">
-                              {rule.count}
+                              {rule.open}
                             </span>
-                            {rule.count === 1 ? 'ocorrência' : 'ocorrências'}
+                            {rule.open === 1 ? 'ocorrência' : 'ocorrências'}
                           </span>
                         </div>
                       ))}
@@ -486,9 +497,9 @@ function DashboardPage() {
                     </Button>
                   </CardHeader>
                   <CardContent>
-                    {summary.suppliersAtRisk.length ? (
+                    {summary.suppliers.withOpenAlerts.length ? (
                       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                        {summary.suppliersAtRisk.map((supplier) => (
+                        {summary.suppliers.withOpenAlerts.map((supplier) => (
                           <article
                             key={supplier.id}
                             className="flex min-w-0 items-center gap-3 rounded-lg border p-4"
@@ -511,8 +522,8 @@ function DashboardPage() {
                               </span>
                             </span>
                             <RiskBadge
-                              label={supplier.highestSeverity}
-                              tone={supplier.highestSeverity}
+                              label={getSeverityLabel(supplier.highestSeverity)}
+                              tone={getSeverityTone(supplier.highestSeverity)}
                             />
                           </article>
                         ))}
@@ -520,18 +531,20 @@ function DashboardPage() {
                     ) : (
                       <EmptyState
                         title="Nenhum risco associado a fornecedor"
-                        description="Não há alertas abertos vinculados a fornecedores nesta base demonstrativa."
+                        description="As ocorrências abertas vinculadas a fornecedores aparecerão aqui."
                       />
                     )}
                   </CardContent>
                 </Card>
-
-                <p className="flex items-center justify-end gap-1.5 text-xs text-text-secondary">
-                  <CheckCheck aria-hidden="true" className="size-3.5" />
-                  Contagens demonstrativas · sem índice de conformidade ou
-                  maturidade
-                </p>
               </TabsContent>
+              <p
+                className="mt-5 text-right text-xs text-text-secondary"
+                role="status"
+              >
+                {linked
+                  ? 'Demonstração integrada · dados em memória'
+                  : 'Prévia com dados ilustrativos'}
+              </p>
             </>
           )}
         </div>

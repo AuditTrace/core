@@ -1,12 +1,74 @@
-import { dashboardDemoData } from '@/features/dashboard/data/dashboardDemoData'
+import {
+  isValidAlertListPayload,
+  SEVERITY_LABELS,
+} from '@/features/alerts/utils/alertPresentation'
+import {
+  API_READ_TIMEOUT_MS,
+  ApiError,
+  apiClient,
+} from '@/shared/api/apiClient'
 
-/**
- * Dashboard data source. Replace this explicit demo adapter with the agreed
- * API client when a Dashboard endpoint is implemented; never fall back to
- * these fixtures after an API error.
- */
-async function getDashboardSummary() {
-  return dashboardDemoData
+function isCount(value) {
+  return Number.isSafeInteger(value) && value >= 0
+}
+
+function hasDashboardData(data) {
+  if (data?.source !== 'memory-demo') return false
+  const { purchases, alerts, suppliers, recentOpenAlerts, recentAuditEvents } =
+    data
+
+  return (
+    isCount(purchases?.total) &&
+    isCount(purchases?.byStatus?.pending_approval) &&
+    isCount(alerts?.open) &&
+    Object.keys(SEVERITY_LABELS).every((severity) =>
+      isCount(alerts.bySeverity?.[severity]?.open),
+    ) &&
+    Array.isArray(alerts.byPolicy) &&
+    alerts.byPolicy.every(
+      (policy) =>
+        typeof policy?.code === 'string' &&
+        typeof policy.name === 'string' &&
+        isCount(policy.open),
+    ) &&
+    isCount(suppliers?.critical) &&
+    Array.isArray(suppliers.withOpenAlerts) &&
+    suppliers.withOpenAlerts.every(
+      (supplier) =>
+        typeof supplier?.id === 'string' &&
+        typeof supplier.name === 'string' &&
+        isCount(supplier.alertCount) &&
+        Object.hasOwn(SEVERITY_LABELS, supplier.highestSeverity),
+    ) &&
+    isValidAlertListPayload(recentOpenAlerts) &&
+    Array.isArray(recentAuditEvents) &&
+    recentAuditEvents.every(
+      (event) =>
+        typeof event?.id === 'string' &&
+        typeof event.eventType === 'string' &&
+        typeof event.entityId === 'string' &&
+        (event.actorId == null || typeof event.actorId === 'string'),
+    )
+  )
+}
+
+async function getDashboardSummary({ source = 'api', signal } = {}) {
+  if (source === 'fixture') {
+    const { dashboardDemoData } = await import('../data/dashboardDemoData.js')
+    return dashboardDemoData
+  }
+
+  const data = await apiClient.get('/dashboard/summary', {
+    signal,
+    timeoutMs: API_READ_TIMEOUT_MS,
+  })
+  if (!hasDashboardData(data)) {
+    throw new ApiError({
+      code: 'UNEXPECTED_RESPONSE',
+      message: 'Invalid dashboard summary.',
+    })
+  }
+  return data
 }
 
 export { getDashboardSummary }

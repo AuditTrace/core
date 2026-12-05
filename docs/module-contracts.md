@@ -71,9 +71,13 @@ Os repositories desta feature mapeiam as colunas de `audit_events` e `evidence` 
 
 ### Dashboard e composição (`dashboard`)
 
-| Função                  | Parâmetros e retorno                                                    | Erros, efeitos e dependências                                                                                                                            |
-| ----------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `getDashboardSummary()` | Retorno `Promise<DashboardSummary>`; formato dos indicadores a alinhar. | `PERSISTENCE_ERROR`. Somente leitura; depende das interfaces públicas de consulta ou de repository de leitura próprio, nunca dos internals das features. |
+| Função                  | Parâmetros e retorno                                                                 | Erros, efeitos e dependências                                                                                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getDashboardSummary()` | Retorna `Promise<DashboardSummary>` conforme [api-contracts.md](./api-contracts.md). | Consulta `listPurchases`, `listSuppliers`, `listPolicies`, `listAuditEvents` e a mesma projeção `listAlerts` usada pelas rotas da Central. Propaga falhas de leitura. |
+
+No demo integrado, a projeção de Alertas deriva `evidenceIds` e `evidenceAvailable` de `listEvidence` (Auditoria), usando somente registros com `alertId` igual ao ID do alerta. A projeção é instanciada em `createDemoServices` e também serve consultas de detalhe, cabeça da fila e rastreabilidade de compras. Na revisão, a leitura das evidências termina antes da primeira gravação, no mesmo executor. Os eventos estruturados de R01/R02 permanecem na trilha de auditoria.
+
+`createDemoServices` serializa `getDashboardSummary()` uma vez na fila de execução compartilhada pelas rotas. A função chama as operações públicas das instâncias subjacentes dentro dessa execução, sem readquirir a fila a cada consulta. Isso mantém compras, alertas, revisão, fornecedores e auditoria no mesmo recorte de uma instância Express. Uma futura composição persistida precisa oferecer uma leitura consistente no seu próprio limite de persistência.
 
 ## Dependências permitidas
 
@@ -126,6 +130,6 @@ O controller chama `changePurchaseAmount`. A feature `purchases` verifica o esta
 6. Gatilhos de execução de R03/R04 e política de deduplicação.
 7. Se a lista ligada é global ou por compra/entidade e como ordenar/reconstruir eventos.
 8. Ordenação persistida da FIFO, revisão fora da cabeça, decisão e justificativa.
-9. Métricas e formato de `DashboardSummary`.
+9. Composição persistida para `DashboardSummary` com consistência entre consultas.
 10. Limite de `amountCents`, aceitação de zero, campos opcionais e forma de seleção do ator simulado.
 11. Estratégia transacional Supabase/PostgreSQL e interface do contexto `transaction`.
