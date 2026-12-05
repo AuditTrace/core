@@ -1,16 +1,32 @@
 import { useEffect, useState } from 'react'
 import { AlertCircle, LoaderCircle, RefreshCw } from 'lucide-react'
-import { Outlet, useLocation } from 'react-router'
+import { Link, Outlet, useLocation } from 'react-router'
 import { AppHeader } from '@/app/layouts/components/AppHeader'
 import { AppSidebar } from '@/app/layouts/components/AppSidebar'
 import { Breadcrumbs } from '@/app/layouts/components/Breadcrumbs'
 import { useDashboardQuery } from '@/features/dashboard'
-import { waitForApiReady } from '@/shared/api/apiReadiness'
+import { doesRouteRequireApi, waitForApiReady } from '@/shared/api/apiReadiness'
 import { Button } from '@/shared/components/ui/button'
 import { Sheet, SheetContent, SheetTitle } from '@/shared/components/ui/sheet'
 
 const SIDEBAR_STORAGE_KEY = 'audittrace-sidebar-collapsed'
 const pendingAlertsQuery = { status: 'loading' }
+const isReadinessCheckEnabled =
+  import.meta.env.VITE_API_READINESS_CHECK === 'true'
+const isIsolatedPurchasesDemo =
+  import.meta.env.VITE_PURCHASES_ISOLATED_DEMO === 'true'
+
+function getDemoFallbackPath(pathname) {
+  if (/^\/auditoria\/?$/i.test(pathname)) return '/auditoria'
+  if (
+    /^\/dashboard\/?$/i.test(pathname) ||
+    /^\/alertas\/?$/i.test(pathname) ||
+    /^\/politicas-e-padroes\/?$/i.test(pathname)
+  ) {
+    return `${pathname}?fonte=demo`
+  }
+  return '/dashboard?fonte=demo'
+}
 
 function getInitialSidebarCollapsed() {
   try {
@@ -26,14 +42,30 @@ function SharedLayout() {
   const isAlerts = /^\/alertas\/?$/i.test(pathname)
   const source =
     new URLSearchParams(search).get('fonte') === 'demo' ? 'fixture' : 'api'
+  const routeRequiresApi = doesRouteRequireApi({
+    pathname,
+    search,
+    isIsolatedPurchasesDemo,
+  })
   const [readiness, setReadiness] = useState({
-    status: 'checking',
+    status: 'idle',
     error: null,
     attempt: 0,
   })
 
   useEffect(() => {
-    if (source === 'fixture') {
+    if (!isReadinessCheckEnabled) {
+      return
+    }
+
+    if (!routeRequiresApi) {
+      queueMicrotask(() => {
+        setReadiness((current) =>
+          current.status === 'idle' && current.error === null
+            ? current
+            : { status: 'idle', error: null, attempt: current.attempt },
+        )
+      })
       return
     }
 
@@ -60,23 +92,34 @@ function SharedLayout() {
       })
 
     return () => controller.abort()
-  }, [source, readiness.attempt])
+  }, [routeRequiresApi, readiness.attempt])
 
-  const readinessStatus = source === 'fixture' ? 'ready' : readiness.status
-  const isApiReady = readinessStatus === 'ready'
+  const isReadinessChecking =
+    isReadinessCheckEnabled &&
+    routeRequiresApi &&
+    readiness.status !== 'ready' &&
+    readiness.status !== 'error'
+  const isReadinessError =
+    isReadinessCheckEnabled && routeRequiresApi && readiness.status === 'error'
+  const isApiReady =
+    !isReadinessCheckEnabled ||
+    (routeRequiresApi && readiness.status === 'ready')
+  const shouldRenderOutlet = !isReadinessChecking && !isReadinessError
   const dashboard = useDashboardQuery(
-    isDashboard && isApiReady ? source : null,
+    isDashboard && shouldRenderOutlet && isApiReady ? source : null,
     pathname,
   )
   const [alertsQuery, setAlertsQuery] = useState(null)
   let notificationsQuery = null
-  if (isDashboard && source === 'api') {
+  if (isDashboard && source === 'api' && isApiReady) {
     notificationsQuery = {
       ...dashboard,
       data: dashboard.data?.recentOpenAlerts,
     }
-  } else if (isAlerts && alertsQuery?.source !== 'fixture') {
-    notificationsQuery = alertsQuery ?? pendingAlertsQuery
+  } else if (isAlerts && source === 'api' && isApiReady) {
+    if (alertsQuery?.source !== 'fixture') {
+      notificationsQuery = alertsQuery ?? pendingAlertsQuery
+    }
   }
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
     getInitialSidebarCollapsed,
@@ -120,6 +163,8 @@ function SharedLayout() {
           onToggleSidebar={toggleSidebar}
           notificationsQuery={notificationsQuery}
           pathname={pathname}
+          apiReady={isApiReady}
+          apiChecking={isReadinessChecking}
         />
 
         <div className="flex flex-1">
@@ -131,7 +176,7 @@ function SharedLayout() {
             className="mx-auto w-full max-w-[1600px] min-w-0 flex-1 scroll-mt-(--app-header-height) px-4 py-4 sm:px-6 lg:px-8 lg:py-5"
           >
             <Breadcrumbs className="mb-2" />
-            {readinessStatus === 'checking' && (
+            {isReadinessChecking && (
               <section
                 role="status"
                 aria-live="polite"
@@ -159,7 +204,7 @@ function SharedLayout() {
                 </div>
               </section>
             )}
-            {readinessStatus === 'error' && (
+            {isReadinessError && (
               <section
                 role="alert"
                 className="mx-auto my-8 max-w-xl rounded-xl border border-destructive/40 bg-card p-6 text-card-foreground shadow-sm"
@@ -179,26 +224,38 @@ function SharedLayout() {
                           'O servidor não respondeu dentro do prazo esperado.'}
                       </p>
                     </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        setReadiness((current) => ({
-                          status: 'checking',
-                          error: null,
-                          attempt: current.attempt + 1,
-                        }))
-                      }
-                    >
-                      <RefreshCw aria-hidden="true" className="mr-2 size-4" />
-                      Tentar novamente
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setReadiness((current) => ({
+                            status: 'checking',
+                            error: null,
+                            attempt: current.attempt + 1,
+                          }))
+                        }
+                      >
+                        <RefreshCw aria-hidden="true" className="mr-2 size-4" />
+                        Tentar novamente
+                      </Button>
+                      <Button
+                        asChild
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                      >
+                        <Link to={getDemoFallbackPath(pathname)}>
+                          Abrir modo demonstração
+                        </Link>
+                      </Button>
+                    </div>
                   </div>
                 </div>
               </section>
             )}
-            {isApiReady && (
+            {shouldRenderOutlet && (
               <Outlet
                 context={{ dashboard, reportAlertsQuery: setAlertsQuery }}
               />

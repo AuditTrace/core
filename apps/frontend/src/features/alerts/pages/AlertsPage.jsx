@@ -126,13 +126,15 @@ function AlertsPage() {
     'fifo',
   )
 
+  const isDemoSource = searchParams.get('fonte') === 'demo'
+
   const [alerts, setAlerts] = useState([])
   const [apiHeadAlertId, setApiHeadAlertId] = useState(null)
   const [headLoading, setHeadLoading] = useState(false)
   const [headError, setHeadError] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!isDemoSource)
   const [errorMessage, setErrorMessage] = useState('')
-  const [isDemoMode, setIsDemoMode] = useState(false)
+  const [isDemoMode, setIsDemoMode] = useState(isDemoSource)
 
   const [detailAlertId, setDetailAlertId] = useState(null)
   const [reviewAlertTarget, setReviewAlertTarget] = useState(null)
@@ -328,6 +330,10 @@ function AlertsPage() {
 
     queueMicrotask(() => {
       if (controller.signal.aborted) return
+      if (isDemoSource) {
+        activateDemoMode()
+        return
+      }
       fetchAlertsList(currentListId, currentModeVersion, controller.signal)
       fetchFifoHead(currentModeVersion)
     })
@@ -339,7 +345,7 @@ function AlertsPage() {
       nextHeadRequestIdRef.current += 1
       modeVersionRef.current += 1
     }
-  }, [fetchAlertsList, fetchFifoHead])
+  }, [fetchAlertsList, fetchFifoHead, isDemoSource])
 
   function activateDemoMode() {
     listAbortRef.current?.abort()

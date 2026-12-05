@@ -19,9 +19,15 @@ import {
   PopoverTrigger,
 } from '@/shared/components/ui/popover'
 
-function NotificationsPopover({ sharedQuery }) {
+function NotificationsPopover({
+  sharedQuery,
+  apiReady = true,
+  apiChecking = false,
+}) {
   const [isOpen, setIsOpen] = useState(false)
-  const ownQuery = useApiQuery(isOpen && !sharedQuery ? fetchOpenAlerts : null)
+  const ownQuery = useApiQuery(
+    isOpen && apiReady && !sharedQuery ? fetchOpenAlerts : null,
+  )
   const { data, status, refresh, error, errorMessage } = sharedQuery ?? ownQuery
   const alerts = useMemo(
     () => (isOpen && data ? selectRecentOpenAlerts(data) : []),
@@ -60,7 +66,13 @@ function NotificationsPopover({ sharedQuery }) {
         </div>
 
         <div className="min-h-0 max-h-[min(60vh,24rem)] overflow-y-auto overscroll-contain">
-          {status === 'loading' ? (
+          {!sharedQuery && !apiReady ? (
+            <p role="status" className="p-4 text-sm text-text-secondary">
+              {apiChecking
+                ? 'Aguardando inicialização da API de demonstração…'
+                : 'Notificações da API indisponíveis neste modo.'}
+            </p>
+          ) : status === 'loading' ? (
             <p role="status" className="p-4 text-sm text-text-secondary">
               Carregando notificações…
             </p>
