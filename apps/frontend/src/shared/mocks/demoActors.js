@@ -17,6 +17,12 @@ const demoActors = [
     role: 'Aprovador',
     initials: 'RA',
   },
+  {
+    id: 'USR-004',
+    name: 'Joana Martins',
+    role: 'Solicitante e aprovadora',
+    initials: 'JM',
+  },
 ]
 
 export { demoActors }

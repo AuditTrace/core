@@ -37,9 +37,8 @@ com Fornecedores, Alertas, Auditoria e Políticas.
   edição do valor, busca, filtros, ordenação e paginação locais. O layout interno
   segue `AuditTrace_Compras_Isolada.html`, disponibilizado pela Victória:
   cabeçalho da página, quatro indicadores, tabela, filtros, abas, paginação,
-  modais e seletor demonstrativo no rodapé. Não foram copiados o App Shell nem
-  os dados, scripts e regras simuladas do HTML. Os IDs de ator são simulados;
-  não há autenticação ou permissões reais.
+  e modais. O App Shell fornece a seleção de identidades simuladas, com
+  capacidades demonstrativas para o fluxo de compras.
 - A página reutiliza o cliente HTTP e os componentes visuais compartilhados.
   Cadastro, edição e análise exibem falhas no contexto da operação, preservando
   os campos e o modal quando é possível corrigir ou repetir a tentativa. A
@@ -67,17 +66,12 @@ contrato proposto. Todas essas decisões exigem confirmação coletiva.
 
 ## Alternância e permissões demonstrativas
 
-`actors.demo.js` define um diretório local injetado por `demo.app.js` nos dois
-servidores de prévia. Os IDs `USR-001` a `USR-003` acompanham o mock do App
-Shell; `USR-004` é um ator adicional com dupla capacidade para demonstrar R02.
-São fixtures, não usuários do Supabase nem perfis oficiais. O frontend carrega
-a lista pela API, sem manter outra lista de atores. A seleção fica no estado
-local da página de Compras: não toca na `identityStore` global, em outras
-páginas nem nos dados do servidor. Ao trocar o ator, modais de operação são
-fechados, o motivo de rejeição é limpo e o formulário de cadastro é remontado.
-Durante uma escrita, a troca fica bloqueada. Ao voltar à rota, o ator local
-retorna ao solicitante padrão; as compras persistem enquanto o processo Node
-estiver ativo.
+`actors.demo.js` fornece o diretório de atores e capacidades da API
+demonstrativa. Na interface, o acesso e o cabeçalho compartilham o catálogo
+de quatro identidades, incluindo Joana (`USR-004`), que tem dupla capacidade
+para demonstrar R02. Compras lê a seleção da `identityStore` e aplica as
+capacidades retornadas pela API para o ator ativo. A seleção é demonstrativa
+e fica disponível ao navegar entre módulos.
 
 | Ator | Capacidades locais |
 | --- | --- |
@@ -87,9 +81,11 @@ estiver ativo.
 | `USR-004` solicitante/aprovador | Cria, altera as próprias compras e decide compras de terceiros; aprovação própria ativa R02. |
 
 O botão e o modal de cadastro aparecem somente para quem pode solicitar.
-O solicitante dispõe de um filtro local **Minhas solicitações**, sem restringir
-a visibilidade pela API. A tabela mostra primeiro compras pendentes para o
-aprovador na ordenação por cadastro, com detalhes e ações no modal conforme o
+O filtro **Minhas solicitações** usa `escopo=minhas` na URL e exibe os pedidos
+do ator ativo. O parâmetro `compra` filtra por ID exato e é usado nos links de
+Alertas. A busca textual continua disponível em `busca`. A tabela mostra
+primeiro compras pendentes para o aprovador na ordenação por cadastro, com
+detalhes e ações no modal conforme o
 perfil. Os quatro indicadores mantêm a mesma composição visual para todos os
 perfis; ações e permissões demonstrativas variam. O indicador de
 reaprovação usa o histórico já exposto por `GET /:purchaseId/history` para
@@ -109,7 +105,9 @@ o cadastro e são mostradas; fornecedor ausente na lista é sinalizado, sem nome
 inventado. No modo integrado, o backend valida o ID na mesma instância que
 fornece o catálogo. A tabela marca políticas não carregadas
 como **Não disponível**; para a compra selecionada, utiliza apenas alertas
-efetivamente retornados pelo trace.
+efetivamente retornados pelo trace. Na composição integrada, os IDs de
+alertas e eventos levam aos respectivos módulos. Na prévia isolada, esses
+IDs são exibidos como texto.
 Não importa os fornecedores fictícios ou eventos fabricados do HTML. A aba de
 rejeitadas preserva o fluxo demonstrativo, embora não exista no HTML de
 referência. A paginação apresenta seis linhas por página, conforme o HTML.

@@ -374,11 +374,8 @@
   color: var(--purchase-muted);
   font-size: 12px;
 }
-.purchase-demo-user label {
+.purchase-demo-user strong {
   font-weight: 600;
-}
-.purchase-demo-user select {
-  max-width: 210px;
 }
 .purchase-demo-user small {
   font-size: 11px;

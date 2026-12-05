@@ -43,7 +43,9 @@ function PolicyStatus({ active }) {
 
 function PolicyDetailSheet({ policy, onClose, returnFocus }) {
   const titleRef = useRef(null)
-  const supplierLink = supplierLinks[policy?.code?.toUpperCase()]
+  const code = policy?.code?.toUpperCase()
+  const supplierLink = supplierLinks[code]
+  const hasPurchaseOccurrences = code === 'R01' || code === 'R02'
   const sections = [
     ['Objetivo do controle', policy?.objective],
     ['Condições de identificação', policy?.condition],
@@ -105,6 +107,17 @@ function PolicyDetailSheet({ policy, onClose, returnFocus }) {
                 </div>
               ))}
           </dl>
+          {hasPurchaseOccurrences && (
+            <div>
+              <Button asChild variant="outline">
+                <Link
+                  to={'/alertas?aba=todos&politica=' + encodeURIComponent(code)}
+                >
+                  Ver ocorrências de {code}
+                </Link>
+              </Button>
+            </div>
+          )}
           {supplierLink && (
             <div>
               <Button asChild variant="outline">

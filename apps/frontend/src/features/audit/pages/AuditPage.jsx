@@ -219,7 +219,7 @@ function AuditPage() {
 
   function actorName(id) {
     if (!id) return 'Ator não informado'
-    return (source === 'demo' && DEMO_ACTORS.get(id)) || id
+    return DEMO_ACTORS.get(id) ?? id
   }
 
   function updateParam(key, value, replace = false) {

@@ -19,6 +19,11 @@ const roleDetails = {
     tone: 'cyan',
     description: 'Analisa pedidos e decide sobre as aprovações.',
   },
+  'Solicitante e aprovadora': {
+    order: 4,
+    tone: 'primary',
+    description: 'Cria pedidos e demonstra o bloqueio de autoaprovação (R02).',
+  },
   Auditora: {
     order: 3,
     tone: 'lime',
