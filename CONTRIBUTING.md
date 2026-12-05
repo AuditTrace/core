@@ -40,6 +40,20 @@ npm run start:backend
 
 `npm run dev` é um atalho para `npm run dev:frontend`; não inicia o backend. Execute `dev:frontend` e `dev:backend` em terminais separados. Este é o conjunto de scripts da raiz; para o quick start, consulte também [README.md](README.md#como-clonar-e-instanciar-o-projeto).
 
+### Demonstração integrada
+
+Para demonstrar Compras, Fornecedores, Alertas, Auditoria e Políticas com a mesma API local, execute `npm run dev:backend:demo` no terminal do backend e `npm run dev:frontend` no segundo terminal. O formulário de Compras carrega o catálogo da API. `VITE_PURCHASES_ISOLATED_DEMO` habilita o campo manual apenas no roteiro da prévia isolada de Compras.
+
+Abra o endereço `Local` informado pelo Vite, pois a porta do frontend pode variar. Nesse endereço, consulte `/api/health` e confirme que a mensagem contém `in-memory` antes de iniciar o roteiro.
+
+1. Em `/compras`, crie um pedido como `USR-002` e selecione `SUP-001` no catálogo. Aprove como `USR-003`, volte a `USR-002` e altere o valor. Confira a aprovação invalidada e os registros relacionados no histórico.
+2. Crie outro pedido como `USR-004`. Com o mesmo ator, abra o pedido, clique em **Demonstrar R02** e confirme a tentativa. Confira o bloqueio e os IDs do alerta e do evento.
+3. Em `/alertas`, consulte os dados da API, revise o alerta na cabeça da FIFO e confira o próximo. A revisão usa a identidade do cabeçalho.
+4. Em `/auditoria?fonte=api`, consulte os eventos e abra o detalhe para ver as evidências dos casos e da revisão.
+5. Em `/fornecedores`, registre uma avaliação e use **Executar R03 e R04** na aba **Dependências e riscos**. Em `/politicas-e-padroes`, consulte o catálogo retornado pela API. Os achados de Fornecedores são consultivos. Para conferir o vínculo com Compras, atualize um fornecedor e reabra a página de Compras para ver o nome no seletor.
+
+O backend local fica na porta `3000` usada pelo proxy do Vite. Ele começa com o catálogo fictício de Fornecedores da API e sem compras, alertas ou eventos. Reiniciar restaura esse estado. Execute `npm run test:backend` para repetir o fluxo HTTP automatizado.
+
 Em uma verificação de desenvolvimento, utilidades do Tailwind em um JSX criado com o Vite em execução ficaram ausentes do CSS servido, mesmo após recarregar a página. Se isso ocorrer, reinicie o servidor do frontend com `npm run dev:frontend` como solução temporária. A causa da divergência visual observada originalmente permanece sem confirmação.
 
 O frontend usa `fetch` por `apps/frontend/src/shared/api/apiClient.js`, com `/api` como base e proxy Vite em desenvolvimento. Para outra implantação, `VITE_API_BASE_URL` pode indicar a origem/base pública do backend; nunca use essa variável para credenciais. O cliente devolve `data` e lança `ApiError` para erros padronizados. Consulte [api-contracts.md](docs/api-contracts.md#infraestrutura-compartilhada-implementada) para exemplos e códigos.

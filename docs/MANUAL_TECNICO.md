@@ -21,9 +21,17 @@ Estruturas e algoritmos acadêmicos devem funcionar em JavaScript puro, sem depe
 
 ### Algoritmo de Risco na Cadeia de Fornecedores (`DFS`)
 
-- **Representação:** listas de adjacência (`dependencies[]` em cada fornecedor).
-- **Funcionamento:** busca em profundidade (`DFS`) recursiva, visitando cada fornecedor uma única vez com `Set` e registrando predecessores para reconstruir o caminho até o risco e evitar ciclos.
-- **Complexidade:** $O(V + E)$ em tempo e $O(V)$ em espaço auxiliar (onde $V$ são fornecedores e $E$ são dependências).
+- **Representação:** listas de adjacência (`dependencies[]` em cada fornecedor); a aresta `A → B` significa que A depende de B.
+- **Funcionamento:** busca em profundidade (`DFS`) recursiva, usando `Map` para adjacências, `Set` para fornecedores visitados e índices do caminho ativo para identificar ciclos. Retorna um caminho de evidência por fornecedor de risco e ciclos como caminhos fechados.
+- **Complexidade:** a travessia é $O(V + E)$ em tempo e $O(V)$ em espaço auxiliar; materializar caminhos e ciclos custa adicionalmente $O(P)$, em que $P$ é a soma dos comprimentos retornados. A saída ocupa $O(P)$.
+
+### Critérios implementados na demonstração de fornecedores
+
+- Cada avaliação contém cinco respostas booleanas orientativas: política de segurança (`A.5.1`), controle de acesso (`A.5.15`), gestão de incidentes (`A.5.24`), cadeia de fornecimento (`A.5.21`) e vulnerabilidades técnicas (`A.8.8`).
+- O score é a porcentagem de respostas positivas, arredondada para inteiro. `low` = 80–100, `medium` = 50–79, `high` = abaixo de 50; sem avaliação vigente o nível é `unassessed`.
+- R03 identifica fornecedor de criticidade `critical` sem avaliação vigente. R04 considera risco níveis `medium`, `high` e `unassessed` nas dependências diretas ou indiretas. As regras são consultivas e não emitem alertas persistidos nesta versão.
+- Os níveis e cortes são critérios didáticos do módulo, não uma classificação exigida pela ISO nem evidência de certificação.
+- A implementação atual usa fixture em memória; reiniciar o processo restaura os dados iniciais.
 
 ---
 
@@ -64,12 +72,12 @@ Regras e efeitos permanecem nas features responsáveis. Não inferir que R03/R04
 
 > Políticas didáticas inspiradas em controles selecionados da ISO/IEC 27001:2022; não representam certificação oficial.
 
-| Regra   | Prioridade | Condição e Resposta                                                                                                                                                                 | Controle de Referência                             |
-| :------ | :--------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------- |
-| **R01** | P0         | Alterar valor aprovado invalida a aprovação anterior, exige nova aprovação e registra alerta e evento de auditoria.                                                                 | Política interna                                   |
-| **R02** | P0         | Bloquear autoaprovação, manter a compra pendente e persistir alerta e evento da tentativa antes da resposta HTTP `409`.                                                             | `A.5.3` (Segregação de funções)                    |
-| **R03** | P1         | A hipótese inicial considera fornecedor crítico sem avaliação atual (ausente ou vencida) e gera alerta consultivo. Criticidade, suficiência e validade detalhadas seguem pendentes. | `A.5.19` (Segurança nas relações com fornecedores) |
-| **R04** | P1         | Analisar risco indireto na cadeia com DFS recursiva, tratamento de ciclos e caminho de evidência. Critério de risco e semântica das dependências seguem pendentes.                  | `A.5.21` (Cadeia de fornecimento de TIC)           |
+| Regra   | Prioridade | Condição e Resposta                                                                                                           | Controle de Referência                             |
+| :------ | :--------- | :---------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------- |
+| **R01** | P0         | Alterar valor aprovado invalida a aprovação anterior, exige nova aprovação e registra alerta e evento de auditoria.           | Política interna                                   |
+| **R02** | P0         | Bloquear autoaprovação, manter a compra pendente e persistir alerta e evento da tentativa antes da resposta HTTP `409`.       | `A.5.3` (Segregação de funções)                    |
+| **R03** | P1         | Identifica fornecedor crítico sem avaliação vigente e retorna achado consultivo; persistência de alertas ainda não integrada. | `A.5.19` (Segurança nas relações com fornecedores) |
+| **R04** | P1         | Analisa riscos na cadeia com DFS recursiva, tratamento de ciclos e caminho de evidência; retorna achados consultivos.         | `A.5.21` (Cadeia de fornecimento de TIC)           |
 
 - **Trilha de auditoria:** inspirada em `A.8.15` (registros de eventos).
 
@@ -82,24 +90,29 @@ Regras e efeitos permanecem nas features responsáveis. Não inferir que R03/R04
 - **Políticas:**
   - `R02`: bloqueio de autoprovação, persistência de alerta/auditoria e resposta HTTP `409` posterior.
   - `R01`: alteração de valor aprovado invalidando aprovação vigente e registrando alerta/auditoria.
-  - `R03`: casos candidatos de avaliação ausente/vencida após alinhamento dos critérios.
-  - `R04`: DFS com dependências e ciclos; condição de risco após alinhamento.
+  - `R03`: fornecedor crítico sem avaliação ou com avaliação vencida.
+  - `R04`: dependências com risco direto/indireto, caminho de evidência e ciclos.
 - **Fluxo regular:** operação válida concluída sem geração indevida de alertas.
 
 ---
 
 ## 5. Registro de Uso de IA (Modelo)
 
-| Data         | Módulo / Etapa                   | Sugestão da IA                                                                                                                                             | Decisão                         | Motivo e Validação pela Equipe                                                                              |
-| :----------- | :------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------ | :---------------------------------------------------------------------------------------------------------- |
-| 02/12/2026   | Documentação inicial             | Consolidação de escopo, arquitetura e modelos de docs                                                                                                      | Ajustado                        | Adaptado pela equipe para refletir Vite, Supabase e divisão real de tarefas.                                |
-| 03/12/2026   | Banco de dados (Supabase)        | Padronização em inglês `snake_case`, novas tabelas (`purchase_approvals`, `security_assessments`), constraints, FIFO, cadeia de auditoria e RLS restritiva | Ajustado                        | Validado contra `docs/data-model.md`, advisors de segurança do Supabase e decisões confirmadas pela equipe. |
-| 04/12/2026   | Banco de dados (revisão)         | Migration 4 para `suppliers.review_status`, backfill condicional e conciliação da documentação do schema aplicado                                          | Ajustado                        | Aplicada no Supabase `audittrace` como `20261204132506`; consulta confirmou `DEFAULT 'pending'`.            |
-| 04/12/2026   | Dashboard / revisão independente | Codex auxiliou na nova tentativa, na pluralização dos rótulos e no registro das pendências de integração.                                                  | Aplicado na cópia de trabalho   | Validação local em Chrome com falhas simuladas, preservação da aba e identidade, rótulos e teclado.         |
-| 04/12/2026   | Auditoria e rastreabilidade      | Implementação da lista ligada, serviço append-only, repositórios para `audit_events`/`evidence` e consulta HTTP do histórico.                              | Ajustado                        | Código e testes `console.assert` revisados localmente; integração remota não executada.                     |
-| 03/12/2026 | Compras (Julia) | Alternância local de atores demonstrativos, validação de capacidades e testes R01/R02 | Ajustado para mock da feature | Testes locais de serviço e HTTP; revisão humana independente ainda pendente. |
-| _DD/MM/AAAA_ | _Ex.: Lista ligada_              | _..._                                                                                                                                                      | _Aceito / Rejeitado / Ajustado_ | _Testado com `console.assert` e revisado em PR._                                                            |
+| Data         | Módulo / Etapa                        | Sugestão da IA                                                                                                                                             | Decisão                         | Motivo e Validação pela Equipe                                                                                  |
+| :----------- | :------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------ | :-------------------------------------------------------------------------------------------------------------- |
+| 02/12/2026   | Documentação inicial                  | Consolidação de escopo, arquitetura e modelos de docs                                                                                                      | Ajustado                        | Adaptado pela equipe para refletir Vite, Supabase e divisão real de tarefas.                                    |
+| 03/12/2026   | Banco de dados (Supabase)             | Padronização em inglês `snake_case`, novas tabelas (`purchase_approvals`, `security_assessments`), constraints, FIFO, cadeia de auditoria e RLS restritiva | Ajustado                        | Validado contra `docs/data-model.md`, advisors de segurança do Supabase e decisões confirmadas pela equipe.     |
+| 04/12/2026   | Banco de dados (revisão)              | Migration 4 para `suppliers.review_status`, backfill condicional e conciliação da documentação do schema aplicado                                          | Ajustado                        | Aplicada no Supabase `audittrace` como `20261204132506`; consulta confirmou `DEFAULT 'pending'`.                |
+| 04/12/2026   | Dashboard / revisão independente      | Codex auxiliou na nova tentativa, na pluralização dos rótulos e no registro das pendências de integração.                                                  | Aplicado na cópia de trabalho   | Validação local em Chrome com falhas simuladas, preservação da aba e identidade, rótulos e teclado.             |
+| 04/12/2026   | Auditoria e rastreabilidade           | Implementação da lista ligada, serviço append-only, repositórios para `audit_events`/`evidence` e consulta HTTP do histórico.                              | Ajustado                        | Código e testes `console.assert` revisados localmente; integração remota não executada.                         |
+| 03/12/2026   | Compras (Julia)                       | Alternância local de atores demonstrativos, validação de capacidades e testes R01/R02                                                                      | Ajustado para mock da feature   | Testes locais de serviço e HTTP; revisão humana independente ainda pendente.                                    |
+| 04/12/2026   | Fornecedores — revisão da PR #38      | Codex auxiliou na composição HTTP, padronização de erros, serialização em memória, cliente compartilhado e testes de regressão.                            | Ajustado em cópia de trabalho   | Contratos e testes locais revisados; serialização não comprova transação Supabase nem substitui revisão humana. |
+| 03/12/2026   | Fornecedores — implementação original | Eliana desenvolveu o módulo original; o uso de Copilot foi informado pela equipe, sem confirmação independente no histórico Git consultado.                | Crédito original preservado     | O commit `378593f` identifica a autoria; detalhes da assistência devem ser confirmados com Eliana.              |
+| 04/12/2026   | Fornecedores — recuperação e PR #38   | Julia, com auxílio do Codex, recuperou e integrou a contribuição original, preservando os commits de Eliana.                                               | Ajustado                        | O commit `8dc636a` documenta a intervenção; testes e revisão humana devem ser registrados separadamente.        |
+| _DD/MM/AAAA_ | _Ex.: Lista ligada_                   | _..._                                                                                                                                                      | _Aceito / Rejeitado / Ajustado_ | _Testado com `console.assert` e revisado em PR._                                                                |
 
 **Contribuição individual.** Victória Maciel implementou o Dashboard demonstrativo e os testes de agregação em `feat/dashboard`. Os ajustes desta revisão foram preparados com assistência do Codex.
+
+Na segunda rodada da PR #38, as correções propostas por Huann foram aceitas ou ajustadas conforme os contratos atuais. Não se adotou a alternativa de substituir transações reais por uma fila local de Promises; a fila protege apenas uma instância do service. A revisão humana final permanece pendente.
 
 Responsabilidades individuais e coletivas estão em [DIVISAO_DE_TAREFAS.md](DIVISAO_DE_TAREFAS.md). O fluxo de onboarding está em [ONBOARDING.md](ONBOARDING.md).
