@@ -3,6 +3,7 @@ services:
     name: audittrace-api
     runtime: node
     plan: free
+    branch: main
     buildCommand: npm ci
     startCommand: npm run start:backend:demo
     healthCheckPath: /api/health
