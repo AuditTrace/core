@@ -57,7 +57,18 @@ function getShortcuts(role) {
     return {
       title: 'Acompanhe suas solicitações',
       description: 'Consulte compras e acompanhe o andamento das solicitações.',
-      actions: [{ label: 'Acompanhar solicitações', to: '/compras' }],
+      actions: [{ label: 'Minhas solicitações', to: '/compras?escopo=minhas' }],
+    }
+  }
+
+  if (role === 'Solicitante e aprovadora') {
+    return {
+      title: 'Acompanhe solicitações e aprovações',
+      description: 'Consulte seus pedidos ou os que aguardam decisão.',
+      actions: [
+        { label: 'Minhas solicitações', to: '/compras?escopo=minhas' },
+        { label: 'Ver aprovações pendentes', to: '/compras?aba=pendentes' },
+      ],
     }
   }
 
@@ -202,7 +213,7 @@ function DashboardIndicators({ summary }) {
         value={suppliers.critical}
         hint="Criticidade do cadastro"
         icon={Building2}
-        to="/fornecedores"
+        to="/fornecedores?criticidade=critical"
       />
     </section>
   )

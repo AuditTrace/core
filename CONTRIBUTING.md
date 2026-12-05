@@ -48,8 +48,8 @@ Para demonstrar Compras, Fornecedores, Alertas, Auditoria e Políticas com a mes
 
 Abra o endereço `Local` informado pelo Vite, pois a porta do frontend pode variar. Nesse endereço, consulte `/api/health` e confirme que a mensagem contém `in-memory` antes de iniciar o roteiro.
 
-1. Em `/compras`, crie um pedido como `USR-002` e selecione `SUP-001` no catálogo. Aprove como `USR-003`, volte a `USR-002` e altere o valor. Confira a aprovação invalidada e os registros relacionados no histórico.
-2. Crie outro pedido como `USR-004`. Com o mesmo ator, abra o pedido, clique em **Demonstrar R02** e confirme a tentativa. Confira o bloqueio e os IDs do alerta e do evento.
+1. Selecione Mariana (`USR-002`) no cabeçalho, crie um pedido em `/compras` e selecione `SUP-001` no catálogo. Troque para Rafael (`USR-003`) para aprovar, volte a Mariana e altere o valor. Confira a aprovação invalidada e abra os registros relacionados pelos links do histórico.
+2. Selecione Joana (`USR-004`) no cabeçalho e crie outro pedido. Com Joana ainda ativa, abra o pedido, clique em **Demonstrar R02** e confirme a tentativa. Confira o bloqueio e siga os links do alerta e do evento.
 3. Em `/alertas`, consulte os dados da API, revise o alerta na cabeça da FIFO e confira o próximo. A revisão usa a identidade do cabeçalho.
 4. Em `/auditoria?fonte=api`, consulte os eventos e abra o detalhe para ver as evidências dos casos e da revisão.
 5. Em `/fornecedores`, registre uma avaliação e use **Executar R03 e R04** na aba **Dependências e riscos**. Em `/politicas-e-padroes`, consulte o catálogo retornado pela API. Os achados de Fornecedores são consultivos. Para conferir o vínculo com Compras, atualize um fornecedor e reabra a página de Compras para ver o nome no seletor.

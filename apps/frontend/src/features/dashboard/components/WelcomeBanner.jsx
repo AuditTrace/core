@@ -5,6 +5,7 @@ const roleLabels = new Map([
   ['Auditora', 'auditora'],
   ['Solicitante', 'solicitante'],
   ['Aprovador', 'aprovador'],
+  ['Solicitante e aprovadora', 'solicitante e aprovadora'],
 ])
 
 function WelcomeBanner({ actor, pendingApprovals, reviewQueueCount }) {

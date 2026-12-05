@@ -1,10 +1,18 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   buildAssessmentDates,
   dateInputValue,
 } from '@/features/suppliers/lib/assessment-dates'
-import { X } from 'lucide-react'
-import { Button } from '@/shared/components/ui/button'
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/shared/components/ui'
+import { demoActors } from '@/shared/mocks/demoActors'
+import { useIdentityStore } from '@/shared/stores/identityStore'
 
 const criteria = [
   {
@@ -30,7 +38,19 @@ const criteria = [
   },
 ]
 
-function SecurityAssessmentDialog({ supplier, onClose, onSave, pending }) {
+function SecurityAssessmentDialog({
+  supplier,
+  onClose,
+  onSave,
+  pending,
+  errorMessage,
+}) {
+  const activeActorId = useIdentityStore((state) => state.selectedActorId)
+  const [assessor] = useState(() =>
+    demoActors.find(({ id }) => id === activeActorId),
+  )
+  const identityChanged = activeActorId !== assessor.id
+  const returnFocusRef = useRef(document.activeElement)
   const [openedAt] = useState(() => new Date())
   const today = dateInputValue(openedAt)
   const [form, setForm] = useState(() => {
@@ -62,42 +82,50 @@ function SecurityAssessmentDialog({ supplier, onClose, onSave, pending }) {
 
   function submit(event) {
     event.preventDefault()
+    if (
+      pending ||
+      useIdentityStore.getState().selectedActorId !== assessor.id
+    ) {
+      return
+    }
     const now = new Date()
     onSave({
       ...form,
       ...buildAssessmentDates(form.assessedAt, form.expiresAt, now),
+      assessorId: assessor.id,
     })
   }
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/40 p-4">
-      <section
-        aria-labelledby="assessment-title"
-        aria-modal="true"
-        className="my-4 w-full max-w-2xl rounded-xl border bg-card p-6 shadow-xl"
-        role="dialog"
+    <Dialog open onOpenChange={(open) => !open && !pending && onClose()}>
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] max-w-2xl overflow-y-auto"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          returnFocusRef.current?.focus()
+        }}
+        onEscapeKeyDown={(event) => {
+          if (pending) event.preventDefault()
+        }}
       >
-        <div className="mb-5 flex items-start justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-semibold" id="assessment-title">
-              Avaliação de segurança
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {supplier.name}
-            </p>
-          </div>
-          <Button
-            aria-label="Fechar avaliação"
-            className="-mr-2 -mt-2"
-            onClick={onClose}
-            size="icon-sm"
-            type="button"
-            variant="ghost"
-          >
-            <X />
-          </Button>
-        </div>
+        <DialogHeader className="pr-8 text-left">
+          <DialogTitle>Avaliação de segurança</DialogTitle>
+          <DialogDescription>{supplier.name}</DialogDescription>
+        </DialogHeader>
         <form className="space-y-5" onSubmit={submit}>
+          <p className="text-sm text-muted-foreground">
+            Avaliador demonstrativo{' '}
+            <strong className="text-foreground">{assessor.name}</strong>
+            {' · '}
+            {assessor.role}
+          </p>
+          {(identityChanged || errorMessage) && (
+            <p role="alert" className="text-sm text-destructive">
+              {identityChanged
+                ? 'A identidade ativa mudou. Feche e reabra a avaliação para continuar com a nova identidade.'
+                : errorMessage}
+            </p>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="space-y-1.5 text-sm font-medium">
               Data da avaliação
@@ -151,16 +179,21 @@ function SecurityAssessmentDialog({ supplier, onClose, onSave, pending }) {
             triagem didática e não representa auditoria ou certificação.
           </p>
           <div className="flex justify-end gap-2 border-t pt-4">
-            <Button onClick={onClose} type="button" variant="outline">
+            <Button
+              disabled={pending}
+              onClick={onClose}
+              type="button"
+              variant="outline"
+            >
               Cancelar
             </Button>
-            <Button disabled={pending} type="submit">
+            <Button disabled={pending || identityChanged} type="submit">
               {pending ? 'Registrando…' : 'Registrar avaliação'}
             </Button>
           </div>
         </form>
-      </section>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 

@@ -8,6 +8,8 @@ import { setTimeout as pause } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import { createApp } from '../../backend/src/app.js'
+import { createSeededDemoServices } from '../../backend/src/demo/scenarios.js'
+import { createPurchasesDemoApp } from '../../backend/src/features/purchases/demo.app.js'
 
 const browserBinary = process.env.AUDITTRACE_BROWSER_BIN
 
@@ -90,7 +92,7 @@ test(
     skip:
       !browserBinary &&
       'Defina AUDITTRACE_BROWSER_BIN para executar no navegador',
-    timeout: 60_000,
+    timeout: 90_000,
   },
   async (t) => {
     const profile = await mkdtemp(join(tmpdir(), 'audittrace-ui-'))
@@ -99,7 +101,7 @@ test(
       await rm(profile, { recursive: true, force: true, maxRetries: 5 })
     })
 
-    const api = createApp({ demo: true })
+    let api = createApp({ demo: true })
     let catalogUnavailable = false
     const vite = await createServer({
       root: fileURLToPath(new URL('..', import.meta.url)),
@@ -144,6 +146,7 @@ test(
       const result = await cdp('Runtime.evaluate', {
         expression: `(${callback})(...${JSON.stringify(args)})`,
         returnByValue: true,
+        awaitPromise: true,
       })
       assert.ok(
         !result.exceptionDetails,
@@ -158,8 +161,8 @@ test(
         deviceScaleFactor: 1,
         mobile: false,
       })
-    const open = async (path, selector) => {
-      const url = origin + path
+    const open = async (path, selector, base = origin) => {
+      const url = base + path
       await cdp('Page.navigate', { url })
       await waitFor(
         () =>
@@ -185,6 +188,24 @@ test(
       )
     const click = (selector) =>
       evaluate((selector) => document.querySelector(selector).click(), selector)
+    const findText = (selector, label, activate = false) =>
+      evaluate(
+        (selector, label, activate) => {
+          const item = [...document.querySelectorAll(selector)].find(
+            (entry) => entry.textContent.includes(label) && !entry.disabled,
+          )
+          if (activate) item?.click()
+          return Boolean(item)
+        },
+        selector,
+        label,
+        activate,
+      )
+    const activate = (selector, label) =>
+      waitFor(() => findText(selector, label, true), label)
+    const dialog = '[role="dialog"]'
+    const dialogButton = (label) => activate(dialog + ' button', label)
+    const dialogLink = (label) => activate(dialog + ' a', label)
 
     await t.test(
       'padroniza cabeçalhos, indicadores e separadores da sidebar',
@@ -502,19 +523,36 @@ test(
         await viewport(390)
         await open('/fornecedores?aba=list&busca=DataBridge', 'main tbody tr')
         const criticality = '[aria-label="Filtrar criticidade"]'
-        await select(criticality, 'high')
+        await select(criticality, 'low')
+        await waitFor(
+          () =>
+            evaluate(
+              () =>
+                new URLSearchParams(location.search).get('criticidade') ===
+                  'low' &&
+                document
+                  .querySelector('main')
+                  .textContent.includes(
+                    'Nenhum fornecedor corresponde à busca.',
+                  ),
+            ),
+          'criticidade selecionada na URL',
+        )
         await focusTab()
         await nextTab('Avaliações de segurança')
         await nextTab('Dependências e riscos')
         await nextTab('Fornecedores')
-        assert.ok(
-          await evaluate(
-            (criticality) =>
-              location.search.includes('aba=list') &&
-              location.search.includes('busca=DataBridge') &&
-              document.querySelector(criticality).value === 'high',
-            criticality,
-          ),
+        assert.deepEqual(
+          await evaluate((criticality) => {
+            const params = new URLSearchParams(location.search)
+            return [
+              params.get('aba'),
+              params.get('busca'),
+              params.get('criticidade'),
+              document.querySelector(criticality).value,
+            ]
+          }, criticality),
+          ['list', 'DataBridge', 'low', 'low'],
         )
 
         catalogUnavailable = true
@@ -608,6 +646,420 @@ test(
                   'dependencies',
             ),
           'rota de dependências de Fornecedores',
+        )
+      },
+    )
+
+    await t.test(
+      'compartilha a identidade e percorre a rastreabilidade de compras',
+      async () => {
+        const { services, ids } = await createSeededDemoServices()
+        api = createApp({ demo: true, preparedDemoServices: services })
+        await viewport(1440)
+
+        const actorTrigger = 'button[aria-label^="Identidade simulada:"]'
+        const switchActor = async (name) => {
+          await evaluate(
+            (selector) => document.querySelector(selector).focus(),
+            actorTrigger,
+          )
+          await cdp('Input.dispatchKeyEvent', {
+            key: 'ArrowDown',
+            code: 'ArrowDown',
+            windowsVirtualKeyCode: 40,
+            type: 'rawKeyDown',
+          })
+          await activate('[role="menuitemradio"]', name)
+          await waitFor(
+            () =>
+              evaluate(
+                (selector, name) =>
+                  document.querySelector(selector).ariaLabel.endsWith(name),
+                actorTrigger,
+                name,
+              ),
+            'identidade ativa no cabeçalho',
+          )
+        }
+        const fill = (selector, value) =>
+          evaluate(
+            (selector, value) => {
+              const field = document.querySelector(selector)
+              const setter = Object.getOwnPropertyDescriptor(
+                Object.getPrototypeOf(field),
+                'value',
+              ).set
+              setter.call(field, value)
+              field.dispatchEvent(new Event('input', { bubbles: true }))
+            },
+            selector,
+            value,
+          )
+        const { 'r01-live': r01, 'r02-live': r02 } = ids.purchaseIds
+        const actorPanel = '.purchase-demo-user'
+
+        await open(
+          '/compras?busca=' + r01,
+          '[aria-label="Visualizar ' + r01 + '"]',
+        )
+        await switchActor('Camila Ribeiro')
+        await click('[aria-label="Visualizar ' + r01 + '"]')
+        await waitFor(
+          () => findText(dialog, 'Perfil auditor'),
+          'compra em modo consulta',
+        )
+        assert.equal(await findText(dialog + ' button', 'Alterar valor'), false)
+        await dialogButton('Fechar')
+        await switchActor('Mariana Costa')
+        await waitFor(
+          () => findText(actorPanel, 'USR-002'),
+          'Mariana em Compras',
+        )
+        await click('[aria-label="Visualizar ' + r01 + '"]')
+        await dialogButton('Alterar valor')
+        await fill('#purchase-edit-form input[name="amountBrl"]', '49000,00')
+        await dialogButton('Salvar alteração')
+        await waitFor(() => findText(dialog, 'Política R01'), 'invalidação R01')
+        await dialogButton('Voltar')
+        const trace = await services.purchaseService.getPurchaseTrace({
+          purchaseId: r01,
+        })
+        assert.ok(
+          trace.approvals.some(({ status }) => status === 'invalidated'),
+        )
+        assert.equal(trace.auditEvents.at(-1).actorId, 'USR-002')
+        const alertId = trace.alerts.find(
+          ({ policyCode }) => policyCode === 'R01',
+        ).id
+        await dialogLink(alertId)
+        await waitFor(
+          () => findText('main', alertId),
+          'alerta vinculado à compra',
+        )
+        await activate('main button', 'Detalhes')
+        await dialogLink('Ver registros relacionados na auditoria')
+        await waitFor(
+          () => findText('main tbody', 'Mariana Costa'),
+          'evento da R01 com identidade histórica',
+        )
+
+        await open('/dashboard', '#governance-banner-title')
+        await switchActor('Joana Martins')
+        await waitFor(
+          () => findText('#governance-banner-title', 'Olá, Joana!'),
+          'Joana no Dashboard',
+        )
+        await activate('main a', 'Minhas solicitações')
+        await waitFor(() => findText(actorPanel, 'USR-004'), 'Joana em Compras')
+        assert.equal(await findText('main tbody', r01), false)
+        await waitFor(
+          () => findText('main tbody', r02),
+          'pedido próprio de Joana',
+        )
+        await click('[aria-label="Visualizar ' + r02 + '"]')
+        await dialogButton('Demonstrar R02')
+        await dialogButton('Confirmar tentativa')
+        await waitFor(
+          () => findText(dialog + ' [role="alert"]', 'Alerta:'),
+          'bloqueio R02 com referências',
+        )
+        const blocked = await services.purchaseService.getPurchaseTrace({
+          purchaseId: r02,
+        })
+        assert.equal(blocked.approvals.length, 0)
+        assert.equal(blocked.auditEvents.at(-1).actorId, 'USR-004')
+        const missingId = 'PO-SEM-REGISTRO'
+        const unrelatedPurchase = await services.purchaseService.createPurchase(
+          {
+            requesterId: 'USR-002',
+            supplierId: ids.supplierIds.datashield,
+            amountCents: 12900,
+            description: 'Cotação relacionada a ' + r02 + ' e ' + missingId,
+          },
+        )
+        await dialogLink(blocked.alerts[0].id)
+        await waitFor(
+          () => findText('main', blocked.alerts[0].id),
+          'alerta da R02',
+        )
+        await activate('main button', 'Detalhes')
+        await dialogLink('Ver compra')
+        await waitFor(
+          () => findText('main tbody', r02),
+          'link do alerta retorna à compra',
+        )
+        assert.equal(await findText('main tbody', unrelatedPurchase.id), false)
+
+        const alertR02 = blocked.alerts[0]
+        const integratedApi = api
+        api = createApp({
+          demo: true,
+          preparedDemoServices: {
+            ...services,
+            alertsService: {
+              ...services.alertsService,
+              async listAlerts(params) {
+                const alerts = await services.alertsService.listAlerts(params)
+                return alerts.map((alert) =>
+                  alert.id === alertR02.id
+                    ? { ...alert, subjectId: missingId }
+                    : alert,
+                )
+              },
+            },
+          },
+        })
+        await open('/alertas?aba=todos&busca=' + alertR02.id, 'main h1')
+        await activate('main button', 'Detalhes')
+        await dialogLink('Ver compra')
+        await waitFor(
+          () => findText('.purchase-empty', 'Compra vinculada não encontrada'),
+          'alerta com referência inexistente',
+        )
+        assert.equal(await findText('main tbody', unrelatedPurchase.id), false)
+        api = integratedApi
+        await open(
+          '/compras?compra=' + r02 + '&aba=pendentes&origem=alerta',
+          '[aria-label="Visualizar ' + r02 + '"]',
+        )
+        await select('[aria-label="Ordenar compras"]', 'oldest')
+        await waitFor(
+          () =>
+            evaluate((id) => {
+              const params = new URLSearchParams(location.search)
+              return (
+                params.get('ordem') === 'oldest' &&
+                params.get('compra') === id &&
+                params.get('aba') === 'pendentes' &&
+                params.get('origem') === 'alerta'
+              )
+            }, r02),
+          'ordenação preserva compra, aba e origem',
+        )
+        await open(
+          '/compras?busca=' + missingId,
+          '[aria-label="Visualizar ' + unrelatedPurchase.id + '"]',
+        )
+
+        await open('/dashboard', '#governance-banner-title')
+        await activate('main a', 'Fornecedores críticos')
+        await waitFor(
+          () => findText('main tbody', 'CoreStack'),
+          'fornecedores críticos',
+        )
+        assert.equal(
+          await evaluate(
+            () =>
+              document.querySelector('[aria-label="Filtrar criticidade"]')
+                .value,
+          ),
+          'critical',
+        )
+        assert.equal(await findText('main tbody', 'Prime Office'), false)
+
+        await activate('main button[aria-label="Avaliar DataShield"]', '')
+        await waitFor(
+          () => findText(dialog, 'Joana Martins · Solicitante e aprovadora'),
+          'nome e perfil da avaliadora',
+        )
+        for (let step = 0; step < 12; step++) {
+          const tab = {
+            key: 'Tab',
+            code: 'Tab',
+            windowsVirtualKeyCode: 9,
+            modifiers: 8,
+          }
+          await cdp('Input.dispatchKeyEvent', { ...tab, type: 'rawKeyDown' })
+          await cdp('Input.dispatchKeyEvent', { ...tab, type: 'keyUp' })
+          assert.ok(
+            await evaluate(
+              () => document.activeElement.closest('[role="dialog"]') !== null,
+            ),
+          )
+        }
+        await click(dialog + ' input[name="accessControl"]')
+        const setActorInStore = (id) =>
+          evaluate(async (id) => {
+            const { useIdentityStore } =
+              await import('/src/shared/stores/identityStore.js')
+            useIdentityStore.getState().selectActor(id)
+          }, id)
+        await setActorInStore('USR-001')
+        await waitFor(
+          () =>
+            findText(dialog + ' [role="alert"]', 'A identidade ativa mudou'),
+          'troca de identidade com avaliação aberta',
+        )
+        const blockedAssessment = await evaluate(() => {
+          const form = document.querySelector('[role="dialog"] form')
+          return {
+            submitDisabled: form.querySelector('button[type="submit"]')
+              .disabled,
+            criterionPreserved: form.elements.accessControl.checked,
+          }
+        })
+        assert.deepEqual(blockedAssessment, {
+          submitDisabled: true,
+          criterionPreserved: true,
+        })
+        await dialogButton('Cancelar')
+        await switchActor('Joana Martins')
+        await activate('main button[aria-label="Avaliar DataShield"]', '')
+        const expiry = dialog + ' input[name="expiresAt"]'
+        const originalExpiry = await evaluate(
+          (selector) => document.querySelector(selector).value,
+          expiry,
+        )
+        await fill(expiry, '2000-01-01')
+        await dialogButton('Registrar avaliação')
+        await waitFor(
+          () =>
+            findText(dialog + ' [role="alert"]', 'Confira os dados informados'),
+          'validação de vigência visível no modal',
+        )
+        await fill(expiry, originalExpiry)
+        await dialogButton('Registrar avaliação')
+        await waitFor(
+          async () =>
+            (
+              await services.supplierService.getSupplier({
+                supplierId: ids.supplierIds.datashield,
+              })
+            ).assessment.assessorId === 'USR-004',
+          'avaliação registra Joana como avaliadora',
+        )
+
+        await open('/alertas?aba=fila', 'main h1')
+        await switchActor('Camila Ribeiro')
+        const head = await services.alertsService.peekNextAlert()
+        await waitFor(() => findText('main', head.id), 'cabeça da fila')
+        await activate('main button', 'Revisar')
+        await waitFor(
+          () => findText(dialog, 'USR-001'),
+          'Camila no formulário de revisão',
+        )
+        await evaluate(() =>
+          document.getElementById('alert-review-decision').focus(),
+        )
+        await cdp('Input.dispatchKeyEvent', {
+          key: 'ArrowDown',
+          code: 'ArrowDown',
+          windowsVirtualKeyCode: 40,
+          type: 'rawKeyDown',
+        })
+        await activate('[role="option"]', 'Reconhecer')
+        await fill(
+          '#alert-review-justification',
+          'Evidência conferida na apresentação.',
+        )
+        await dialogButton('Confirmar revisão')
+        await waitFor(
+          async () =>
+            (await services.alertsService.getAlert({ alertId: head.id }))
+              .reviewedBy === 'USR-001',
+          'revisão atribuída a Camila',
+        )
+        const auditEvents = await services.auditService.listAuditEvents()
+        assert.equal(
+          auditEvents.find(
+            ({ eventType, entityId }) =>
+              eventType === 'ALERT_REVIEWED' && entityId === head.id,
+          ).actorId,
+          'USR-001',
+        )
+
+        await open(
+          '/politicas-e-padroes?busca=R02',
+          'main button[aria-label^="Ver detalhes de R02"]',
+        )
+        await click('main button[aria-label^="Ver detalhes de R02"]')
+        await dialogLink('Ver ocorrências de R02')
+        await waitFor(
+          () =>
+            evaluate(
+              () =>
+                location.pathname === '/alertas' &&
+                new URLSearchParams(location.search).get('politica') === 'R02',
+            ),
+          'ocorrências filtradas pela política R02',
+        )
+      },
+    )
+
+    await t.test(
+      'prévia isolada mostra as referências de R02 como texto',
+      async () => {
+        const isolatedApi = createPurchasesDemoApp()
+        const isolated = await createServer({
+          root: fileURLToPath(new URL('..', import.meta.url)),
+          cacheDir: join(profile, 'isolated-vite-cache'),
+          define: {
+            'import.meta.env.VITE_API_BASE_URL': '"/api"',
+            'import.meta.env.VITE_PURCHASES_ISOLATED_DEMO': '"true"',
+          },
+          logLevel: 'error',
+          server: { host: '127.0.0.1', port: 0, hmr: false },
+          plugins: [
+            {
+              name: 'audittrace-isolated-purchases-api',
+              configureServer(server) {
+                server.middlewares.use((request, response, next) =>
+                  request.url.startsWith('/api/')
+                    ? isolatedApi(request, response)
+                    : next(),
+                )
+              },
+            },
+          ],
+        })
+        t.after(() => isolated.close())
+        await isolated.listen()
+        const base = 'http://127.0.0.1:' + isolated.httpServer.address().port
+        const response = await fetch(base + '/api/purchases', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            requesterId: 'USR-004',
+            supplierId: 'SUP-001',
+            amountCents: 1200,
+          }),
+        })
+        assert.equal(response.status, 201)
+        const { data: purchase } = await response.json()
+
+        await open('/acesso', 'input[value="USR-004"]', base)
+        await click('input[value="USR-004"]')
+        await click('form button[type="submit"]')
+        await waitFor(
+          () => evaluate(() => location.pathname === '/dashboard'),
+          'Joana selecionada na prévia isolada',
+        )
+        const details = '[aria-label="Visualizar ' + purchase.id + '"]'
+        await open('/compras?compra=' + purchase.id, details, base)
+        await click(details)
+        await dialogButton('Demonstrar R02')
+        await dialogButton('Confirmar tentativa')
+        await waitFor(
+          () => findText(dialog + ' [role="alert"]', 'Alerta:'),
+          'bloqueio R02 na prévia isolada',
+        )
+        const traceResponse = await fetch(
+          base + '/api/purchases/' + purchase.id + '/trace',
+        )
+        const { data: trace } = await traceResponse.json()
+        const referenceIds = [trace.alerts[0].id, trace.auditEvents[0].id]
+        for (const id of referenceIds) {
+          await waitFor(
+            () => findText(dialog + ' .purchase-timeline', id),
+            'referência no histórico',
+          )
+          assert.ok(await findText(dialog + ' [role="alert"]', id))
+        }
+        assert.equal(
+          await evaluate(
+            () => document.querySelectorAll('[role="dialog"] a').length,
+          ),
+          0,
         )
       },
     )

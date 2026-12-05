@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { Button } from '@/shared/components/ui/button'
 import { MetricCard, PageHeader, StatusBadge } from '@/shared/components'
 import { Input } from '@/shared/components/ui/input'
 import { apiClient } from '@/shared/api/apiClient'
+import { useIdentityStore } from '@/shared/stores/identityStore'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -22,6 +23,21 @@ import {
 import { centsToBrlInput, formatBrl, parseBrlToCents } from '../money.js'
 import { PurchaseModal } from '../components/PurchaseModal.jsx'
 import './PurchasesPage.css'
+
+const isIsolatedDemo = import.meta.env.VITE_PURCHASES_ISOLATED_DEMO === 'true'
+
+function PurchaseTraceReference({ to, id }) {
+  if (isIsolatedDemo || !to || !id) return id
+
+  return (
+    <Link
+      className="font-medium text-primary underline"
+      to={to + encodeURIComponent(id)}
+    >
+      {id}
+    </Link>
+  )
+}
 
 async function requestPurchases(path = '', options) {
   return apiClient.request(options?.method ?? 'GET', `purchases${path}`, {
@@ -134,12 +150,11 @@ function PurchasesPage() {
   const [trace, setTrace] = useState(null)
   const [traceLoading, setTraceLoading] = useState(false)
   const [traceError, setTraceError] = useState('')
-  const [actorId, setActorId] = useState('')
+  const actorId = useIdentityStore((state) => state.selectedActorId)
   const [actors, setActors] = useState([])
   const [actorsLoading, setActorsLoading] = useState(true)
   const [actorsError, setActorsError] = useState('')
   const [rejectionReason, setRejectionReason] = useState('')
-  const [onlyMine, setOnlyMine] = useState(false)
   const [supplierFilter, setSupplierFilter] = useState('')
   const [suppliers, setSuppliers] = useState([])
   const [suppliersLoading, setSuppliersLoading] = useState(true)
@@ -155,6 +170,8 @@ function PurchasesPage() {
   const traceRequestRef = useRef(0)
   const createFormRef = useRef(null)
   const query = searchParams.get('busca') ?? ''
+  const contextualPurchaseId = searchParams.get('compra')
+  const onlyMine = searchParams.get('escopo') === 'minhas'
   const requestedTab = searchParams.get('aba') ?? 'todos'
   const statusFilter = [
     'pendentes',
@@ -224,7 +241,6 @@ function PurchasesPage() {
           throw new Error('A lista de atores retornou dados inesperados.')
         }
         setActors(result)
-        setActorId(result.find((actor) => actor.canRequest)?.id ?? '')
       })
       .catch((cause) => {
         if (!controller.signal.aborted) setActorsError(cause.message)
@@ -258,10 +274,7 @@ function PurchasesPage() {
       .catch((cause) => {
         if (!controller.signal.aborted) {
           setSuppliersError(operationErrorMessage(cause))
-          setSupplierManualMode(
-            import.meta.env.VITE_PURCHASES_ISOLATED_DEMO === 'true' &&
-              cause?.status === 404,
-          )
+          setSupplierManualMode(isIsolatedDemo && cause?.status === 404)
         }
       })
       .finally(() => {
@@ -297,7 +310,7 @@ function PurchasesPage() {
     return () => {
       controller.abort()
     }
-  }, [selectedId, actorId])
+  }, [selectedId])
 
   useEffect(() => {
     const pending = purchases.filter(
@@ -361,6 +374,11 @@ function PurchasesPage() {
   }
 
   const activeActor = actors.find((actor) => actor.id === actorId)
+  const actorError =
+    actorsError ||
+    (!actorsLoading && !activeActor
+      ? 'A identidade do cabeçalho não está disponível na API de compras.'
+      : '')
   const isApprover = activeActor?.canApprove === true
   const isAuditor = activeActor?.role === 'auditor'
   const pendingCount = purchases.filter(
@@ -398,12 +416,17 @@ function PurchasesPage() {
       ? `${supplierName(supplierId)} · ${supplierId}`
       : `${supplierId} · ${unknownSupplierLabel}`
   const normalizedQuery = query.trim().toLocaleLowerCase('pt-BR')
+  const contextualPurchaseMissing =
+    contextualPurchaseId &&
+    !error &&
+    !purchases.some(({ id }) => id === contextualPurchaseId)
   const insertionOrder = new Map(
     purchases.map((purchase, index) => [purchase.id, index]),
   )
   const visiblePurchases = purchases
     .filter(
       (purchase) =>
+        (!contextualPurchaseId || purchase.id === contextualPurchaseId) &&
         (statusFilter === 'todos' ||
           (statusFilter === 'reaprovacao'
             ? reapprovalIds.has(purchase.id)
@@ -490,10 +513,12 @@ function PurchasesPage() {
           type: `Alerta ${item.policyCode}`,
           at: item.createdAt,
           detail: item.title,
+          to: '/alertas?aba=todos&busca=',
         })),
         ...(trace.auditEvents ?? []).map((item) => ({
           id: item.id,
           type: 'Auditoria',
+          to: '/auditoria?fonte=api&busca=',
           at: item.createdAt,
           detail: `${item.eventType} · ${item.actorId ?? 'ator não informado'}${item.details ? ` · ${item.details}` : ''}`,
         })),
@@ -519,7 +544,8 @@ function PurchasesPage() {
       <ol className="purchase-timeline">
         {timeline.map((item) => (
           <li key={`${item.type}-${item.id}`}>
-            <strong>{item.type}</strong> · {item.id}
+            <strong>{item.type}</strong> ·{' '}
+            <PurchaseTraceReference to={item.to} id={item.id} />
             {item.at && (
               <small>{new Date(item.at).toLocaleString('pt-BR')}</small>
             )}
@@ -825,21 +851,24 @@ function PurchasesPage() {
             type="button"
             className="purchase-ghost"
             onClick={() => {
-              setSearchParams(new URLSearchParams())
+              const next = new URLSearchParams(searchParams)
+              for (const key of ['aba', 'busca', 'compra', 'escopo', 'ordem']) {
+                next.delete(key)
+              }
+              setSearchParams(next)
               setSupplierFilter('')
-              setOnlyMine(false)
               setPage(1)
             }}
           >
             Limpar filtros
           </button>
-          {activeActor?.canRequest && (
+          {(activeActor?.canRequest || onlyMine) && (
             <button
               type="button"
               className="purchase-ghost"
               aria-pressed={onlyMine}
               onClick={() => {
-                setOnlyMine((current) => !current)
+                updateSearchParam('escopo', onlyMine ? '' : 'minhas')
                 setPage(1)
               }}
             >
@@ -970,8 +999,17 @@ function PurchasesPage() {
         {!loading && displayedPurchases.length === 0 && (
           <div className="purchase-empty" role="status">
             <Search aria-hidden="true" />
-            <strong>Nenhum pedido encontrado</strong>
-            Altere os filtros ou cadastre uma nova compra.
+            {contextualPurchaseMissing ? (
+              <>
+                <strong>Compra vinculada não encontrada</strong>O pedido{' '}
+                {contextualPurchaseId} não está disponível.
+              </>
+            ) : (
+              <>
+                <strong>Nenhum pedido encontrado</strong>
+                Altere os filtros ou cadastre uma nova compra.
+              </>
+            )}
           </div>
         )}
         <div className="purchase-table-foot">
@@ -1017,41 +1055,18 @@ function PurchasesPage() {
 
       <div className="purchase-demo-controls">
         <div className="purchase-demo-user">
-          <label htmlFor="purchase-actor">Usuário de teste</label>
-          <select
-            id="purchase-actor"
-            aria-label="Alternar ator demonstrativo"
-            value={actorId}
-            onChange={(event) => {
-              traceRequestRef.current += 1
-              setTrace(null)
-              setTraceError('')
-              setTraceLoading(Boolean(selectedId))
-              setActorId(event.target.value)
-              setCreating(false)
-              setDetailsOpen(false)
-              setApproving(false)
-              setEditing(false)
-              setExplanation(null)
-              setRejectionReason('')
-              setOnlyMine(false)
-              clearFeedback()
-            }}
-            disabled={actorsLoading || saving || !actors.length}
-          >
-            {actors.map((actor) => (
-              <option key={actor.id} value={actor.id}>
-                {actor.name} · {actor.id}
-              </option>
-            ))}
-          </select>
           {activeActor && (
-            <small>
-              {demoRoleLabels[activeActor.role] ?? activeActor.role} · Simulação
-            </small>
+            <>
+              <strong>
+                {activeActor.name} · {actorId}
+              </strong>
+              <small>
+                {demoRoleLabels[activeActor.role] ?? activeActor.role}
+              </small>
+            </>
           )}
           {actorsLoading && <small role="status">Carregando atores…</small>}
-          {actorsError && <small role="alert">{actorsError}</small>}
+          {actorError && <small role="alert">{actorError}</small>}
         </div>
         <div className="purchase-hint">
           <Info aria-hidden="true" />
@@ -1333,7 +1348,7 @@ function PurchasesPage() {
         </PurchaseModal>
       )}
 
-      {approving && selected && (
+      {approving && selected && canDecideSelected && (
         <PurchaseModal
           title="Aprovar compra"
           subtitle={selected.id + ' · ' + formatBrl(selected.amountCents)}
@@ -1373,8 +1388,16 @@ function PurchasesPage() {
               {decisionError}
               {errorDetails && (
                 <span>
-                  Alerta: {errorDetails.alertId}; evento:{' '}
-                  {errorDetails.auditEventId}.
+                  Alerta:{' '}
+                  <PurchaseTraceReference
+                    to="/alertas?aba=todos&busca="
+                    id={errorDetails.alertId}
+                  />
+                  {' · '}Evento:{' '}
+                  <PurchaseTraceReference
+                    to="/auditoria?fonte=api&busca="
+                    id={errorDetails.auditEventId}
+                  />
                 </span>
               )}
             </p>
@@ -1439,7 +1462,7 @@ function PurchasesPage() {
         </PurchaseModal>
       )}
 
-      {editing && selected && (
+      {editing && selected && canEditSelected && (
         <PurchaseModal
           title="Alterar valor"
           subtitle={selected.id + ' · ' + selected.supplierId}
