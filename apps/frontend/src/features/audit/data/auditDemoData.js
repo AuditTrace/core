@@ -30,7 +30,7 @@ const events = [
     entityType: 'purchase_order',
     entityId: 'PO-1043',
     eventType: 'self_approval_blocked',
-    actorId: 'USR-003',
+    actorId: 'USR-004',
     relatedPolicyCode: 'R02',
     details:
       'A tentativa de aprovar a própria solicitação foi bloqueada. A compra continuou pendente.',

@@ -100,7 +100,13 @@ function SuppliersPage() {
     : 'list'
   const searchFromUrl = searchParams.get('busca') ?? ''
   const search = searchFromUrl
-  const [criticalityFilter, setCriticalityFilter] = useState('')
+  const requestedCriticality = searchParams.get('criticidade')
+  const criticalityFilter = Object.hasOwn(
+    criticalityLabels,
+    requestedCriticality,
+  )
+    ? requestedCriticality
+    : ''
   const [riskFilter, setRiskFilter] = useState('')
   const [assessmentFilter, setAssessmentFilter] = useState('')
   const [sortBy, setSortBy] = useState('name')
@@ -271,6 +277,11 @@ function SuppliersPage() {
     )
   }
 
+  function openAssessment(supplier) {
+    setErrorMessage('')
+    setAssessmentSupplier(supplier)
+  }
+
   async function deleteSupplier(supplier) {
     if (
       !window.confirm(
@@ -409,7 +420,7 @@ function SuppliersPage() {
           <TabsContent key={id} value={id} hidden />
         ))}
 
-      {errorMessage && (
+      {errorMessage && !assessmentSupplier && (
         <div
           aria-live="assertive"
           className="flex items-start gap-3 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900"
@@ -466,7 +477,13 @@ function SuppliersPage() {
                 <select
                   aria-label="Filtrar criticidade"
                   className="h-9 rounded-md border bg-background px-2 text-sm"
-                  onChange={(event) => setCriticalityFilter(event.target.value)}
+                  onChange={(event) => {
+                    const next = new URLSearchParams(searchParams)
+                    if (event.target.value)
+                      next.set('criticidade', event.target.value)
+                    else next.delete('criticidade')
+                    setSearchParams(next)
+                  }}
                   value={criticalityFilter}
                 >
                   <option value="">Todas as criticidades</option>
@@ -511,8 +528,8 @@ function SuppliersPage() {
                   onClick={() => {
                     const next = new URLSearchParams(searchParams)
                     next.delete('busca')
+                    next.delete('criticidade')
                     setSearchParams(next)
-                    setCriticalityFilter('')
                     setRiskFilter('')
                     setAssessmentFilter('')
                     setSortBy('name')
@@ -597,7 +614,7 @@ function SuppliersPage() {
                             <div className="flex justify-end gap-1">
                               <Button
                                 aria-label={`Avaliar ${supplier.name}`}
-                                onClick={() => setAssessmentSupplier(supplier)}
+                                onClick={() => openAssessment(supplier)}
                                 size="icon-sm"
                                 title="Registrar avaliação"
                                 type="button"
@@ -692,7 +709,7 @@ function SuppliersPage() {
                           </td>
                           <td className="px-4 py-4 text-right">
                             <Button
-                              onClick={() => setAssessmentSupplier(supplier)}
+                              onClick={() => openAssessment(supplier)}
                               size="sm"
                               type="button"
                               variant="outline"
@@ -953,7 +970,11 @@ function SuppliersPage() {
       )}
       {assessmentSupplier && (
         <SecurityAssessmentDialog
-          onClose={() => setAssessmentSupplier(null)}
+          errorMessage={errorMessage}
+          onClose={() => {
+            setErrorMessage('')
+            setAssessmentSupplier(null)
+          }}
           onSave={saveAssessment}
           pending={Boolean(pendingAction)}
           supplier={assessmentSupplier}

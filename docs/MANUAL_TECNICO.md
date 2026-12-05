@@ -126,6 +126,8 @@ Regras e efeitos permanecem nas features responsáveis. Não inferir que R03/R04
 
 **Integração do Dashboard.** A entrega em `feat/dashboard-integration` pertence à frente de arquitetura, UI/UX e integração atribuída a Victória Maciel. O Codex preparou as alterações nesta cópia de trabalho. As contribuições dos módulos de domínio entram pelas interfaces já integradas na PR #42.
 
+**Consolidação demonstrativa em 05/12/2026.** O Codex auxiliou na auditoria da identidade entre módulos, no uso da seleção do cabeçalho em Compras e nas avaliações de Fornecedores, nos links de rastreabilidade e na cobertura de regressão. As mudanças usam os contratos existentes e aguardam revisão independente da equipe.
+
 Na correção pós-revisão, o Codex implementou a projeção comum de vínculos de evidência, a recuperação de consultas pendentes e o reaproveitamento da lista de Alertas no popover. As correções incluem testes automatizados de regressão.
 
 Na segunda rodada da PR #38, as correções propostas por Huann foram aceitas ou ajustadas conforme os contratos atuais. Não se adotou a alternativa de substituir transações reais por uma fila local de Promises; a fila protege apenas uma instância do service. A revisão humana final permanece pendente.
