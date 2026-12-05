@@ -54,7 +54,7 @@ Abra o endereço `Local` informado pelo Vite, pois a porta do frontend pode vari
 4. Em `/auditoria?fonte=api`, consulte os eventos e abra o detalhe para ver as evidências dos casos e da revisão.
 5. Em `/fornecedores`, registre uma avaliação e use **Executar R03 e R04** na aba **Dependências e riscos**. Em `/politicas-e-padroes`, consulte o catálogo retornado pela API. Os achados de Fornecedores são consultivos. Para conferir o vínculo com Compras, atualize um fornecedor e reabra a página de Compras para ver o nome no seletor.
 
-O backend local fica na porta `3000` usada pelo proxy do Vite. Ele começa com o catálogo fictício de Fornecedores da API e sem compras, alertas ou eventos. Reiniciar restaura esse estado. Execute `npm run test:backend` para repetir o fluxo HTTP automatizado.
+O backend local fica na porta `3000` usada pelo proxy do Vite. No modo padrão, a composição mantém o comportamento próprio de cada módulo; somente `npm run dev:backend:demo` inicializa a base demonstrativa integrada e populada descrita acima. Reiniciar esse backend demonstrativo restaura a base inicial. Execute `npm run test:backend` para repetir o fluxo HTTP automatizado.
 
 Em uma verificação de desenvolvimento, utilidades do Tailwind em um JSX criado com o Vite em execução ficaram ausentes do CSS servido, mesmo após recarregar a página. Se isso ocorrer, reinicie o servidor do frontend com `npm run dev:frontend` como solução temporária. A causa da divergência visual observada originalmente permanece sem confirmação.
 

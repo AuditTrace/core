@@ -212,10 +212,16 @@ test('default application mode remains distinct and cannot accept seeded service
     await server.close()
   }
   assert.throws(() => createApp({ preparedDemoServices: {} }), TypeError)
+  assert.throws(() => createApp({ preparedDemoServices: null }), TypeError)
 })
 
 test('integrated demo rejects incomplete services rather than using defaults', async () => {
   const { services } = await createSeededDemoServices()
+  assert.doesNotThrow(() => createApp({ demo: true }))
+  assert.throws(
+    () => createApp({ demo: true, preparedDemoServices: null }),
+    /Incomplete integrated demo composition/,
+  )
   assert.doesNotThrow(() =>
     createApp({ demo: true, preparedDemoServices: services }),
   )
@@ -254,6 +260,66 @@ test('integrated demo rejects incomplete services rather than using defaults', a
       }),
     TypeError,
   )
+})
+
+test('confirmed alert review survives a subsequent evidence read failure', async () => {
+  const { services } = await createSeededDemoServices()
+  const initialAlerts = await services.alertsService.listAlerts()
+  const initialEvents = await services.auditService.listAuditEvents()
+  const server = await listen(
+    createApp({
+      demo: true,
+      preparedDemoServices: {
+        ...services,
+        auditService: {
+          ...services.auditService,
+          async listEvidence() {
+            throw new Error('Injected evidence read failure')
+          },
+        },
+      },
+    }),
+  )
+  try {
+    const review = await request(
+      server.base,
+      `/api/alerts/${initialAlerts[0].id}/reviews`,
+      'POST',
+      {
+        actorId: 'USR-001',
+        decision: 'acknowledged',
+        justification: 'Revisão confirmada antes da falha de leitura.',
+      },
+    )
+    assert.equal(review.status, 200)
+    assert.equal(review.body.data.alert.status, 'Reviewed')
+    assert.equal(
+      (await services.auditService.listAuditEvents()).length,
+      initialEvents.length + 1,
+    )
+    assert.equal((await services.auditService.listEvidence()).length, 3)
+    assert.equal(
+      (await services.alertsService.peekNextAlert()).id,
+      initialAlerts[1].id,
+    )
+    const duplicate = await request(
+      server.base,
+      `/api/alerts/${initialAlerts[0].id}/reviews`,
+      'POST',
+      {
+        actorId: 'USR-001',
+        decision: 'acknowledged',
+        justification: 'Tentativa repetida.',
+      },
+    )
+    assert.equal(duplicate.status, 409)
+    assert.equal(
+      (await services.auditService.listAuditEvents()).length,
+      initialEvents.length + 1,
+    )
+  } finally {
+    await server.close()
+  }
 })
 
 test('official demo API accepts an assessment after the operational clock advances', async () => {

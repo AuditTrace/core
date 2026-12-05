@@ -59,4 +59,6 @@ O frontend deverá usar os IDs de compra retornados na sessão; eles não são f
 
 Na revisão da PR #44, Codex auxiliou na correção do relógio, validação da composição, vínculo de evidências pelos contratos públicos e projeção de leitura dos alertas demonstrativos, além de testes e documentação direcionados. As correções foram confrontadas com os serviços existentes; revisão humana continua necessária.
 
+Na revisão final, Codex auxiliou a distinguir composição omitida de `null` explícito e a testar falha da consulta complementar após uma revisão já confirmada, sem alterar o contrato de Alertas.
+
 Codex auxiliou na preparação do inicializador, testes e documentação desta branch. As sugestões foram confrontadas com os serviços e verificadas por testes locais; não são atribuídas às implementações originais dos demais integrantes. A revisão automatizada complementa, mas não substitui, revisão humana.

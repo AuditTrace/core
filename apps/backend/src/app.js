@@ -120,9 +120,16 @@ function createDemoAlertsView({ alertsService, auditService }) {
     },
     async reviewAlert(...args) {
       const result = await alertsService.reviewAlert(...args)
-      return {
-        ...result,
-        alert: project(result.alert, await evidenceByAlert()),
+      try {
+        return {
+          ...result,
+          alert: project(result.alert, await evidenceByAlert()),
+        }
+      } catch {
+        // The review and FIFO update already succeeded. Do not report a false
+        // failure that could prompt a duplicate submission.
+        console.warn('Demo alert review completed; evidence projection failed.')
+        return result
       }
     },
   }
@@ -137,7 +144,7 @@ function createApp({
 } = {}) {
   if (
     (demo && (auditService || supplierService)) ||
-    (!demo && preparedDemoServices)
+    (!demo && preparedDemoServices !== undefined)
   ) {
     throw new TypeError(
       'The integrated demo uses its own in-memory audit and supplier services.',
@@ -147,7 +154,9 @@ function createApp({
   const app = express()
   const demoServices = demo
     ? validateDemoServices(
-        preparedDemoServices ?? createDemoServices(demoDependencies),
+        preparedDemoServices === undefined
+          ? createDemoServices(demoDependencies)
+          : preparedDemoServices,
       )
     : null
   const resolvedSupplierService =
