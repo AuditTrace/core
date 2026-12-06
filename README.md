@@ -10,9 +10,13 @@ Apoio à decisão para riscos e conformidade em compras corporativas B2B: polít
 
 Projeto Integrador da formação **Ada DiverseDEV**, desenvolvido em parceria com o **Mercado Eletrônico**.
 
-### [Acessar a demonstração online](https://audittrace.github.io/core/)
+### Explore o AuditTrace na prática
 
-<sub>Ambiente compartilhado com dados fictícios e sem autenticação real. A primeira abertura pode levar até 75 segundos, enquanto a API desperta ([saiba mais](#demonstração-online)).</sub>
+Conheça o ambiente demonstrativo e acompanhe como políticas, fornecedores, alertas e evidências se conectam em uma experiência integrada de governança de compras.
+
+[![Acessar demonstração online](https://img.shields.io/badge/Acessar_demonstra%C3%A7%C3%A3o_online-140C87?style=for-the-badge&logo=githubpages&logoColor=B8E34B)](https://audittrace.github.io/)
+
+_Ambiente acadêmico compartilhado, com dados fictícios e identidades simuladas. A primeira abertura pode exigir a inicialização da API, com espera de até 75 segundos ([saiba mais](#demonstração-online-e-publicação))._
 
 ![React](https://img.shields.io/badge/React-19-140C87?style=flat-square&logo=react&logoColor=43BCCF)
 ![Vite](https://img.shields.io/badge/Vite-8-140C87?style=flat-square&logo=vite&logoColor=B8E34B)
@@ -21,13 +25,14 @@ Projeto Integrador da formação **Ada DiverseDEV**, desenvolvido em parceria co
 ![Express](https://img.shields.io/badge/Express-5-140C87?style=flat-square&logo=express&logoColor=white)
 ![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL-140C87?style=flat-square&logo=supabase&logoColor=B8E34B)
 
-[Início rápido](#início-rápido) ·
-[Demonstração online](#demonstração-online) ·
+[Interface](#conheça-o-audittrace-na-prática) ·
 [Sobre](#sobre-o-audittrace) ·
 [Funcionalidades](#funcionalidades) ·
 [Regras](#regras-de-controle) ·
+[Início rápido](#início-rápido) ·
 [Arquitetura](#arquitetura) ·
 [Tecnologias](#tecnologias) ·
+[Publicação](#demonstração-online-e-publicação) ·
 [Estruturas de dados](#estruturas-de-dados-e-algoritmos) ·
 [Como executar](#como-clonar-e-instanciar-o-projeto) ·
 [Roadmap](#roadmap) ·
@@ -39,65 +44,43 @@ Projeto Integrador da formação **Ada DiverseDEV**, desenvolvido em parceria co
 > [!NOTE]
 > Protótipo acadêmico. O AuditTrace não é um ERP, não é um sistema de certificação oficial e não implementa autenticação ou autorização real: a identidade é demonstrativa e o `actorId` é simulado.
 
-## Início rápido
-
-Requer Git, Node.js **24.19.0** e npm **11 ou superior**. Para apenas conhecer o sistema, use a [demonstração online](#demonstração-online).
-
-```bash
-git clone https://github.com/AuditTrace/core.git AuditTrace
-cd AuditTrace
-npm install
-npm run dev:frontend
-```
-
-Em outro terminal, na pasta do projeto, inicie a **API demonstrativa integrada** (dados em memória, sem credenciais):
-
-```bash
-npm run dev:backend:demo
-```
-
-O Vite informa no terminal o endereço da interface. Esse modo inicializa uma [base demonstrativa](#base-demonstrativa-inicial) compartilhada em memória, com Compras, Fornecedores, Alertas, Auditoria, Políticas e o resumo do Dashboard; reiniciar a API restaura os cenários iniciais. Para usar a persistência Supabase da Auditoria, veja os [modos de execução](#modos-de-execução) e a [configuração](#configuração) no guia completo.
-
 ---
 
-## Demonstração online
+## Conheça o AuditTrace na prática
 
-**Endereço:** <https://audittrace.github.io/core/>. A API demonstrativa responde em `https://audittrace-api.onrender.com/api`, consumida pelo frontend (não é uma página para navegação).
+A interface integra Dashboard, Compras, Fornecedores, Central de Alertas, Auditoria e Políticas em uma única experiência, com a identidade simulada escolhida no acesso. As capturas seguem a jornada de uso: entrada, visão geral, operação e governança. Foram feitas na aplicação em execução, com os [cenários demonstrativos iniciais](#base-demonstrativa-inicial) e a identidade Rafael Almeida (`USR-003`); os dados são fictícios.
 
-A demonstração usa o **frontend estático no GitHub Pages** e o **backend no Render**, com a API demonstrativa integrada em memória, iniciada por `npm run start:backend:demo` (equivale a `node src/server.js --demo`, sem observação de arquivos). Ao acessá-la, considere:
+|                                     Landing page                                     |                                   Acesso demonstrativo                                   |
+| :----------------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------: |
+| ![Landing page institucional do AuditTrace](docs/images/screenshots/01-landing.webp) | ![Seleção de identidade demonstrativa no acesso](docs/images/screenshots/02-acesso.webp) |
 
-- **Inicialização a frio.** O plano gratuito do Render suspende o backend após inatividade, e a primeira requisição pode demorar. Veja o [tratamento de cold start](#publicação-github-pages-e-render).
-- **Dados compartilhados.** Todos os visitantes usam a mesma base em memória; o que um cria ou altera aparece para os outros.
-- **Reinicialização.** Quando o processo do backend reinicia, os [cenários iniciais](#base-demonstrativa-inicial) são restaurados e o que foi criado é descartado.
-- **Identidades simuladas.** Não há autenticação nem autorização reais, como descrito em [Identidades demonstrativas](#identidades-demonstrativas).
-- **Somente dados fictícios.** Não informe dados reais ou sensíveis.
-- **Sem Supabase na demonstração.** A composição demonstrativa não usa o banco. Os repositories Supabase de Auditoria e Evidências (e o de Alertas, ainda não montado na API) pertencem ao modo padrão, descrito em [Modos de execução](#modos-de-execução).
+<div align="center">
 
-### Publicação (GitHub Pages e Render)
+<img src="docs/images/screenshots/03-dashboard-panorama.webp" alt="Dashboard, aba Panorama: banner da Trace, indicadores de compras, alertas e fornecedores e cabeça da fila" width="900">
 
-```mermaid
-flowchart LR
-    V([Visitante]) --> P[Frontend estático<br/>GitHub Pages]
-    P -->|VITE_API_BASE_URL<br/>HTTPS, /api| R[API demonstrativa<br/>Render, em memória]
-    R -.->|sem acesso| S[(Supabase)]
-```
+**Dashboard: Panorama.** Resumo executivo com a Trace, indicadores e a cabeça da fila de revisão.
 
-| Variável                   | Onde              | Função                                                                                                                                                                                                                                                                |
-| :------------------------- | :---------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `VITE_BASE_PATH`           | Build do frontend | Prefixo das rotas e dos assets (por padrão `/`). No workflow vem do `configure-pages`, para publicar em um subcaminho do GitHub Pages.                                                                                                                                |
-| `VITE_API_BASE_URL`        | Build do frontend | Endereço absoluto da API, definido como variável do repositório. Um validador (`validateApiBaseUrl.mjs`) interrompe o build se não for `https://` com o caminho exato `/api`, sem credenciais, consulta ou fragmento. Sem ela, o frontend usa `/api` (proxy do Vite). |
-| `VITE_API_READINESS_CHECK` | Build do frontend | Com `true` (definido no workflow de publicação), ativa a sondagem de prontidão da API. Fora disso, o desenvolvimento local não a executa.                                                                                                                             |
-| `CORS_ALLOWED_ORIGINS`     | Backend           | Lista de origens permitidas, separadas por vírgula. Vazia, o CORS não é aplicado (o proxy do Vite dispensa). O Blueprint define a origem do GitHub Pages.                                                                                                             |
-| `HOST`                     | Backend           | Endereço de escuta. No modo demonstrativo o padrão é `127.0.0.1`; o Render usa `0.0.0.0`.                                                                                                                                                                             |
-| `PORT`                     | Backend           | Porta de escuta (padrão `3000`).                                                                                                                                                                                                                                      |
+</div>
 
-**Cold start.** Com a sondagem ativa, o layout consulta `GET /api/health` antes de renderizar as telas que dependem da API: tenta repetidamente (a cada 2 s, com limite de 8 s por tentativa) até o **prazo total de 75 segundos** e exibe a mensagem "Inicializando ambiente demonstrativo". Se a API não responder no prazo, a tela oferece **Tentar novamente** e **Abrir modo demonstração**, a recuperação manual. Somente falhas de rede, tempo esgotado e respostas 5xx são repetidas; outros erros interrompem a sondagem.
+|                                                           Dashboard: Atividade operacional                                                            |                                                     Dashboard: Riscos e controles                                                      |
+| :---------------------------------------------------------------------------------------------------------------------------------------------------: | :------------------------------------------------------------------------------------------------------------------------------------: |
+| ![Dashboard, aba Atividade operacional: ocorrências recentes, fila FIFO e timeline de auditoria](docs/images/screenshots/04-dashboard-atividade.webp) | ![Dashboard, aba Riscos e controles: severidade, política e cobertura de evidências](docs/images/screenshots/05-dashboard-riscos.webp) |
 
-**Modos demonstrativos independentes.** A sondagem não se aplica às telas que não usam a API: as rotas com `?fonte=demo` (Dashboard, Alertas e Políticas), a Auditoria sem `?fonte=api` e a demonstração isolada de Compras (`VITE_PURCHASES_ISOLATED_DEMO`) continuam funcionando com dados do navegador mesmo com a API indisponível.
+|                                                  Compras                                                  |                                                  Fornecedores                                                  |
+| :-------------------------------------------------------------------------------------------------------: | :------------------------------------------------------------------------------------------------------------: |
+| ![Compras: pedidos, situação de aprovação e políticas acionadas](docs/images/screenshots/06-compras.webp) | ![Fornecedores: dependências e achados consultivos de R03 e R04](docs/images/screenshots/07-fornecedores.webp) |
 
-**Workflow.** `.github/workflows/deploy-pages.yml` roda em `push` na `main` ou manualmente: instala com `npm ci`, valida a URL da API, gera o build com as variáveis acima, copia `index.html` para `404.html` (fallback das rotas do React Router) e cria `.nojekyll`. A etapa de deploy só executa na `main`; em outras branches o workflow apenas constrói o artefato.
+|                                  Central de Alertas                                  |                                             Auditoria                                              |
+| :----------------------------------------------------------------------------------: | :------------------------------------------------------------------------------------------------: |
+| ![Central de Alertas: fila FIFO de revisão](docs/images/screenshots/08-alertas.webp) | ![Auditoria: trilha de eventos encadeados e evidências](docs/images/screenshots/09-auditoria.webp) |
 
-**Blueprint do Render.** `render.yaml` declara o serviço web `audittrace-api` (Node `24.19.0`, plano gratuito, branch `main`), com `npm ci` na construção, `npm run start:backend:demo` na inicialização e `/api/health` como verificação de saúde. Define `HOST`, `NODE_VERSION` e `CORS_ALLOWED_ORIGINS`; não usa credenciais Supabase.
+<div align="center">
+
+<img src="docs/images/screenshots/10-politicas.webp" alt="Políticas e padrões: regras de controle R01 a R04 e referências" width="900">
+
+**Políticas e padrões.** Regras de controle R01 a R04 e a ligação com a ISO/IEC 27001:2022.
+
+</div>
 
 ---
 
@@ -142,23 +125,7 @@ Cada módulo pertence a uma feature própria, com rota em português na interfac
 | **Auditoria e Evidências**          | `/auditoria`           | Trilha de eventos encadeados, evidências, filtros e timeline.                                                                       | API sobre Supabase, ou em memória no modo integrado; fonte selecionável.    |
 | **Políticas e padrões**             | `/politicas-e-padroes` | Regras de controle R01–R04 e referências e padrões, com a ligação à ISO/IEC 27001:2022.                                             | Catálogo em memória servido por `GET /api/policies`.                        |
 
-A área pública inclui a landing institucional (`/`) e o acesso demonstrativo (`/acesso`), em que se escolhe uma identidade simulada antes de abrir o dashboard.
-
-### Interface
-
-Capturas da aplicação em execução com os [cenários demonstrativos iniciais](#base-demonstrativa-inicial) (`npm run dev:backend:demo` e `npm run dev:frontend`), na identidade Rafael Almeida (`USR-003`). Os dados são fictícios.
-
-|                                                                Landing                                                                 |                                                      Acesso demonstrativo                                                       |
-| :------------------------------------------------------------------------------------------------------------------------------------: | :-----------------------------------------------------------------------------------------------------------------------------: |
-|                                 ![Landing page do AuditTrace](docs/images/screenshots/01-landing.webp)                                 |                         ![Seleção de identidade demonstrativa](docs/images/screenshots/02-acesso.webp)                          |
-|                                                        **Dashboard: Panorama**                                                         |                                              **Dashboard: Atividade operacional**                                               |
-|           ![Dashboard, aba Panorama, com banner da Trace e indicadores](docs/images/screenshots/03-dashboard-panorama.webp)            | ![Dashboard, aba Atividade operacional: ocorrências, fila FIFO e timeline](docs/images/screenshots/04-dashboard-atividade.webp) |
-|                                                   **Dashboard: Riscos e controles**                                                    |                                                           **Compras**                                                           |
-| ![Dashboard, aba Riscos e controles: severidade, política e cobertura de evidências](docs/images/screenshots/05-dashboard-riscos.webp) |                  ![Compras: pedidos, situação e políticas acionadas](docs/images/screenshots/06-compras.webp)                   |
-|                                                            **Fornecedores**                                                            |                                                     **Central de Alertas**                                                      |
-|               ![Fornecedores: dependências e achados consultivos R03/R04](docs/images/screenshots/07-fornecedores.webp)                |                      ![Central de Alertas: fila FIFO de revisão](docs/images/screenshots/08-alertas.webp)                       |
-|                                                             **Auditoria**                                                              |                                                     **Políticas e padrões**                                                     |
-|                        ![Auditoria: trilha de eventos e evidências](docs/images/screenshots/09-auditoria.webp)                         |                       ![Políticas e padrões: regras R01 a R04](docs/images/screenshots/10-politicas.webp)                       |
+A área pública inclui a landing institucional (`/`) e o acesso demonstrativo (`/acesso`), em que se escolhe uma identidade simulada antes de abrir o dashboard. As capturas de cada módulo estão em [Conheça o AuditTrace na prática](#conheça-o-audittrace-na-prática).
 
 ### Módulos em detalhe
 
@@ -249,6 +216,27 @@ R01 e R02 são regras operacionais do fluxo de compras. R03 e R04 produzem achad
 - Uma avaliação é vigente enquanto sua data de validade não passou; sem avaliação o estado é `missing`, e com avaliações todas vencidas é `expired`.
 - Em R04, os níveis `medium`, `high` e `unassessed` caracterizam um fornecedor de risco; a aresta `A → B` significa que A depende de B.
 - Níveis e cortes são critérios didáticos do módulo: não são exigência da ISO nem evidência de certificação.
+
+---
+
+## Início rápido
+
+Requer Git, Node.js **24.19.0** e npm **11 ou superior**. Para apenas conhecer o sistema, use a [demonstração online](#demonstração-online-e-publicação).
+
+```bash
+git clone https://github.com/AuditTrace/core.git AuditTrace
+cd AuditTrace
+npm install
+npm run dev:frontend
+```
+
+Em outro terminal, na pasta do projeto, inicie a **API demonstrativa integrada** (dados em memória, sem credenciais):
+
+```bash
+npm run dev:backend:demo
+```
+
+O Vite informa no terminal o endereço da interface. Esse modo inicializa uma [base demonstrativa](#base-demonstrativa-inicial) compartilhada em memória, com Compras, Fornecedores, Alertas, Auditoria, Políticas e o resumo do Dashboard; reiniciar a API restaura os cenários iniciais. Para usar a persistência Supabase da Auditoria, veja os [modos de execução](#modos-de-execução) e a [configuração](#configuração) no guia completo.
 
 ---
 
@@ -364,6 +352,71 @@ Métodos, parâmetros, envelopes `{ data: ... }` e códigos de erro estão em [d
 | **Persistência**        | Supabase / PostgreSQL (`database/schema.sql`, `seed.sql` e migrations)                                                  |
 | **Monorepo e pacotes**  | npm Workspaces (`apps/*`), npm 11 ou superior, `package-lock.json` centralizado na raiz                                 |
 | **Qualidade de código** | ESLint, Prettier, `console.assert` para estruturas e algoritmos, `node:test` para infraestrutura e APIs                 |
+
+---
+
+## Demonstração online e publicação
+
+**Endereço:** [https://audittrace.github.io/](https://audittrace.github.io/). A API demonstrativa responde em `https://audittrace-api.onrender.com/api`, consumida pelo frontend (não é uma página para navegação).
+
+O frontend estático é servido pelo **GitHub Pages** e o backend roda no **Render**, em modo demonstrativo integrado e em memória, iniciado por `npm run start:backend:demo` (equivale a `node src/server.js --demo`, sem observação de arquivos). Ao acessar, considere:
+
+- **Inicialização a frio.** O plano gratuito do Render suspende o backend após inatividade, e a primeira abertura pode esperar a API despertar, por até 75 segundos. Veja o [tratamento de cold start](#cold-start-e-prontidão-da-api).
+- **Dados compartilhados.** Todos os visitantes usam a mesma base em memória; o que um cria ou altera aparece para os outros.
+- **Reinicialização.** Quando o processo do backend reinicia, os [cenários iniciais](#base-demonstrativa-inicial) são restaurados e o que foi criado é descartado.
+- **Identidades simuladas.** Não há autenticação nem autorização reais, como descrito em [Identidades demonstrativas](#identidades-demonstrativas).
+- **Somente dados fictícios.** Não informe dados reais ou sensíveis.
+- **Sem Supabase na demonstração.** A composição demonstrativa não usa o banco. Os repositories Supabase de Auditoria e Evidências (e o de Alertas, ainda não montado na API) pertencem ao modo padrão, descrito em [Modos de execução](#modos-de-execução).
+
+### Infraestrutura de publicação
+
+A publicação envolve dois repositórios: o código-fonte fica em [AuditTrace/core](https://github.com/AuditTrace/core), e o site é publicado a partir de [AuditTrace/AuditTrace.github.io](https://github.com/AuditTrace/AuditTrace.github.io), que usa a raiz do domínio `audittrace.github.io`. O diagrama separa a automação de publicação da execução da aplicação.
+
+```mermaid
+flowchart LR
+    subgraph PUB["Automação de publicação (GitHub Actions)"]
+        C["AuditTrace/core<br/>push na main"] --> W1["deploy-pages.yml<br/>dispara o workflow"]
+        W1 -->|"API do GitHub<br/>PAGES_DISPATCH_TOKEN"| W2["AuditTrace.github.io<br/>deploy.yml"]
+        W2 -->|"checkout da main do core,<br/>build e artefato"| GP["GitHub Pages<br/>audittrace.github.io"]
+    end
+    subgraph RUN["Execução da aplicação"]
+        V(["Visitante"]) --> GP
+        GP -->|"HTTPS, /api"| R["API demonstrativa<br/>Render, em memória"]
+        R -.->|"sem acesso"| S[("Supabase")]
+    end
+```
+
+**Repositório `AuditTrace/core`.** `.github/workflows/deploy-pages.yml` roda em `push` na `main` (ou manualmente) e tem um único job de disparo, restrito à `main`, no environment `github-pages`. Esse job envia uma requisição à API do GitHub para acionar o `deploy.yml` do repositório de publicação, autenticada pelo secret `PAGES_DISPATCH_TOKEN`; sem o secret, o job falha com uma mensagem. Ele **não executa o build nem a publicação** do frontend.
+
+**Repositório `AuditTrace/AuditTrace.github.io`.** `.github/workflows/deploy.yml` roda em `push` na `main` ou por disparo (`workflow_dispatch`): faz checkout da `main` do `AuditTrace/core`, instala com `npm ci`, valida `VITE_API_BASE_URL`, gera o build com `VITE_BASE_PATH=/` e `VITE_API_READINESS_CHECK=true`, copia `index.html` para `404.html` (fallback das rotas do React Router) e cria `.nojekyll`. O job de publicação envia o artefato ao GitHub Pages somente na `main`. Merges e pushes na `main` do core disparam esse fluxo automaticamente; a execução manual continua disponível como alternativa.
+
+**Render.** `render.yaml`, no core, declara o serviço web `audittrace-api` (Node `24.19.0`, plano gratuito, branch `main`), com `npm ci` na construção, `npm run start:backend:demo` na inicialização e `/api/health` como verificação de saúde. Define `HOST`, `NODE_VERSION` e `CORS_ALLOWED_ORIGINS`; não usa credenciais Supabase.
+
+| Variável ou secret         | Definido em                                              | Função                                                                                                                                                                                                                                       |
+| :------------------------- | :------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PAGES_DISPATCH_TOKEN`     | `AuditTrace/core`, secret do environment `github-pages`  | Autentica o disparo do `deploy.yml`. É um secret de infraestrutura, usado apenas pelo workflow: nunca é variável do frontend nem usa o prefixo `VITE_`, e seu valor não consta na documentação.                                              |
+| `VITE_API_BASE_URL`        | `AuditTrace.github.io`, variável do repositório (`vars`) | Endereço absoluto da API usado no build. O validador (`validateApiBaseUrl.mjs`) interrompe o build se não for `https://` com o caminho exato `/api`, sem credenciais, consulta ou fragmento. Sem ela, o frontend usa `/api` (proxy do Vite). |
+| `VITE_BASE_PATH`           | `deploy.yml` (`AuditTrace.github.io`), fixo em `/`       | Prefixo das rotas e dos assets. O padrão do Vite é `/`; a publicação na raiz do domínio mantém esse valor.                                                                                                                                   |
+| `VITE_API_READINESS_CHECK` | `deploy.yml` (`AuditTrace.github.io`), fixo em `true`    | Ativa a sondagem de prontidão da API. Sem ela (como no desenvolvimento local), as telas não esperam a API.                                                                                                                                   |
+| `CORS_ALLOWED_ORIGINS`     | `render.yaml` (`AuditTrace/core`)                        | Origens permitidas na API, separadas por vírgula; o Blueprint define a origem do GitHub Pages. Vazia, o CORS não é aplicado (o proxy do Vite dispensa).                                                                                      |
+| `HOST`                     | `render.yaml` (`AuditTrace/core`)                        | Endereço de escuta. No modo demonstrativo o padrão é `127.0.0.1`; o Render usa `0.0.0.0`.                                                                                                                                                    |
+| `PORT`                     | Ambiente do processo do backend                          | Porta de escuta, `3000` por padrão.                                                                                                                                                                                                          |
+
+Este documento descreve o que os workflows e o Blueprint exigem. A existência e a configuração do secret, das variáveis e das permissões nos ambientes do GitHub e do Render dependem de acesso administrativo e não são verificáveis pelo código.
+
+### Cold start e prontidão da API
+
+Com a sondagem ativa (`VITE_API_READINESS_CHECK=true`), o layout consulta `GET /api/health` antes de renderizar as telas que dependem da API e exibe "Inicializando ambiente demonstrativo":
+
+- O **prazo total** é de 75 segundos.
+- Cada tentativa tem **limite de até 8 segundos**, reduzido quando o tempo restante é menor.
+- Entre as tentativas há um **intervalo de até 2 segundos**, também limitado pelo tempo restante.
+- São **repetidas** as falhas de conexão, o tempo esgotado, o `RESPONSE_READ_ERROR` e as respostas HTTP 5xx.
+- Também são repetidas as respostas bem-sucedidas que, depois de interpretadas pelo cliente, ainda não trazem `status` igual a `ok`: HTTP 204, corpo vazio ou status como `starting`.
+- Os demais erros **interrompem** a sondagem, como respostas 4xx e respostas ou envelopes que o cliente não consegue interpretar. Ao esgotar o prazo, a última falha é a mostrada.
+- Ao interromper ou esgotar o prazo, a tela oferece **Tentar novamente** e **Abrir modo demonstração**, a recuperação manual.
+
+**Modos demonstrativos independentes.** A sondagem não se aplica às telas que não usam a API: as rotas com `?fonte=demo` (Dashboard, Alertas e Políticas), a Auditoria sem `?fonte=api` e a demonstração isolada de Compras (`VITE_PURCHASES_ISOLATED_DEMO`) continuam funcionando com dados do navegador mesmo com a API indisponível.
 
 ---
 
@@ -566,7 +619,7 @@ Se você já tiver clonado como `core`, renomeie a pasta (`mv core AuditTrace`).
 
 ### Configuração
 
-Fornecedores, Políticas e as demais telas demonstrativas funcionam sem credenciais. A consulta de Auditoria e Evidências usa o Supabase: copie `apps/backend/.env.example` para `apps/backend/.env` e preencha `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` (`PORT` é opcional, padrão `3000`; `HOST` e `CORS_ALLOWED_ORIGINS` são usados na [publicação](#publicação-github-pages-e-render)). O servidor inicia mesmo sem essa configuração; operações que precisem do cliente falham com `503 SUPABASE_UNAVAILABLE`.
+Fornecedores, Políticas e as demais telas demonstrativas funcionam sem credenciais. A consulta de Auditoria e Evidências usa o Supabase: copie `apps/backend/.env.example` para `apps/backend/.env` e preencha `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` (`PORT` é opcional, padrão `3000`; `HOST` e `CORS_ALLOWED_ORIGINS` são usados na [publicação](#infraestrutura-de-publicação)). O servidor inicia mesmo sem essa configuração; operações que precisem do cliente falham com `503 SUPABASE_UNAVAILABLE`.
 
 > [!WARNING]
 > Nunca versione o arquivo `.env` nem exponha credenciais no frontend, em logs ou em respostas HTTP. Não use o prefixo `VITE_` para segredos. Não conecte ao ambiente Supabase remoto sem autorização específica da equipe.
